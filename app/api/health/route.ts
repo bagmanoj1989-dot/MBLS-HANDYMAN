@@ -5,6 +5,7 @@ import {
   hasServiceRole,
   hasSupabaseEnv,
   supabaseAnonKey,
+  supabaseConfigDiagnostics,
   supabaseServiceRoleKey,
   supabaseUrl,
 } from "@/lib/supabase/config";
@@ -58,9 +59,15 @@ export async function GET(request: Request) {
     SUPABASE_SERVICE_ROLE_KEY: presence.SUPABASE_SERVICE_ROLE_KEY,
   };
 
+  // Booleans only: whether each name exists and whether the URL is usable.
+  // A name can be present yet unusable (not an http/https URL), which is the
+  // single most common Supabase misconfiguration and used to crash the app.
+  const config = supabaseConfigDiagnostics();
+
   const body = {
     service: "MBLS",
     env,
+    config,
     app_url: {
       resolved: resolvedUrl,
       source: configuredUrl ? "env" : "request",
@@ -97,7 +104,11 @@ export async function GET(request: Request) {
 
   if (!hasSupabaseEnv()) {
     return NextResponse.json(
-      { ...body, ok: false, status: "not_configured" },
+      {
+        ...body,
+        ok: false,
+        status: config.url_present && !config.url_valid ? "invalid_config" : "not_configured",
+      },
       { status: 503, headers: { "cache-control": "no-store" } },
     );
   }
@@ -107,6 +118,7 @@ export async function GET(request: Request) {
   const anon = createClient(url, anonKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+
 
   // 1. REST + schema reachability with the public (RLS-bound) key.
   try {
