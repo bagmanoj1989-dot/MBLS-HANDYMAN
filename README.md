@@ -1,2 +1,187 @@
-# MBLS-HANDYMAN
-APPS
+# MBLS — Multi Business Local Services
+
+Production-ready full-stack handyman service marketplace for Bangladesh: customers book
+verified local workers, workers accept jobs and get paid out, admins run approvals,
+commission, payments and refunds. Bengali + English, installable PWA.
+
+| | |
+|---|---|
+| Framework | Next.js 16 (App Router, Server Actions, Turbopack) |
+| Language | TypeScript (strict) |
+| UI | Tailwind CSS v4, mobile-first, dark-safe neutral palette |
+| Database | Supabase PostgreSQL with Row Level Security |
+| Auth | Supabase Auth — mobile OTP (SMS) + email/password |
+| Storage | Supabase Storage (`avatars`, `documents` buckets) |
+| Payments | SSLCommerz hosted checkout (server-side init + validation) |
+| Hosting | Any Node host / Docker (Alpine), `PORT` aware |
+
+---
+
+## 1. What is implemented
+
+### Customer
+- Mobile OTP registration/login and email sign-up
+- Browse categories (`/services`), search nearby workers by category/city/area (`/workers`)
+- Worker profile with services, ratings and reviews (`/workers/[id]`)
+- Booking with date + time slot + address (`/dashboard/customer`)
+- Booking status timeline, cancel, pay online, booking history
+- Ratings and reviews for completed, paid bookings
+
+### Worker
+- Registration → admin approval gate (unapproved workers cannot accept jobs)
+- Profile, skills, service area, experience, NID, hourly rate
+- Service catalogue management (price + duration per category)
+- Bank account details for payouts (stored server-side, shown masked as `••••1234`)
+- Accept / reject jobs, advance status (`accepted → in_progress → completed`)
+- Earnings dashboard: gross, commission, released and pending payouts
+- Payout history
+
+### Admin
+- Secure role-gated console (`/dashboard/admin`), admin role is never self-assignable
+- Customer management (search, block/unblock)
+- Worker approval / rejection / suspension
+- Category management with English + Bengali names
+- Booking management and admin cancellation
+- Commission management (platform percentage, clamped 0–50 %)
+- Payment management, manual payout release, refund approval/rejection
+- Reports: revenue, monthly trend, top categories, pending payouts
+- Audit log of every privileged action
+
+### Payment flow
+1. Customer presses **Pay** → `POST /api/payments/initiate` creates a `pending` payment row
+   with the booking amount and returns the gateway checkout URL.
+2. Customer pays on the gateway; the provider calls back
+   `POST /api/payments/webhook` (IPN) and `GET|POST /api/payments/callback`.
+3. The server **validates the transaction with the gateway** (never trusting the browser),
+   compares the received amount with the booking total (1 poisha tolerance) and marks the
+   payment `paid` idempotently.
+4. Commission is snapshotted on the booking (`commission_percent`, `commission_amount`,
+   `worker_payout`) at payment time; the worker payout is released only when the job is
+   `completed` **and** the payment is `paid`.
+5. Secrets (`SSLCOMMERZ_STORE_PASSWORD`, `PAYMENT_WEBHOOK_SECRET`, service-role key) are used
+   only in server code — never bundled into the client.
+
+> Online payment stays **disabled** until real gateway credentials are configured. With no
+> credentials the UI says "Online payment is not enabled yet" instead of faking a charge.
+
+---
+
+## 2. Local setup
+
+```bash
+git clone <your-repo> && cd MBLS-HANDYMAN
+npm install
+cp .env.example .env.local     # then fill in the values
+npm run dev                    # http://localhost:3000
+```
+
+### Supabase
+1. Create a project at [supabase.com](https://supabase.com).
+2. **SQL Editor** → run the migrations in order:
+   - `supabase/migrations/0001_schema.sql` — tables, enums, triggers, RLS policies,
+     storage buckets, seeded categories, `release_payout` function
+   - `supabase/migrations/0002_hardening.sql` — admin policies, `worker_directory` view,
+     `platform_settings.commission_percent`, revoked client access to payout release
+3. **Authentication → Providers**: enable *Email* and *Phone* (SMS provider, e.g. Twilio).
+4. **Authentication → URL Configuration**: Site URL = your app URL, redirect allow-list
+   `https://your-app/auth/callback`.
+5. Copy *Project URL*, *anon key* and *service_role key* into the environment.
+6. Promote your own account to admin (server-side only, run in the SQL editor):
+   ```sql
+   update public.profiles set role = 'admin' where email = 'you@example.com';
+   ```
+   New sign-ups always default to `customer`/`worker` — there is no admin self-registration.
+
+### Environment variables
+See [`.env.example`](./.env.example). Required for a working app:
+
+| Variable | Purpose |
+|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public anon key (RLS enforced) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server-only: audit logs, payout release, admin reads |
+| `NEXT_PUBLIC_APP_URL` | Canonical URL for metadata and payment callbacks |
+| `PAYMENT_GATEWAY` | `sslcommerz` (omit to disable online payment) |
+| `SSLCOMMERZ_STORE_ID` / `SSLCOMMERZ_STORE_PASSWORD` | Gateway credentials |
+| `SSLCOMMERZ_SANDBOX` | `true` for sandbox, `false` for live |
+| `PAYMENT_WEBHOOK_SECRET` | HMAC secret for webhook signature checks |
+
+---
+
+## 3. Security model
+
+- **RLS on every table.** Customers read only their own bookings/payments; workers read only
+  jobs assigned to them; admins read everything through policies that call
+  `public.is_admin()`.
+- **Role-based access control** in `lib/auth.ts` (`requireRole`) guards every dashboard route
+  and every server action; the role comes from the `profiles` table, never from form data.
+- **Payout release** runs through the `release_payout` SQL function and is executed with the
+  service-role client only — `authenticated` has no execute grant, so a worker cannot pay
+  themselves.
+- **Payment verification is server-side**: amounts are compared with the booking total and
+  the gateway transaction is validated before any status change.
+- **Input validation** with Zod schemas (`lib/validation.ts`) on every action and API route.
+- **Audit logs** (`audit_logs`) record actor, role, action, entity and metadata for
+  approvals, commission changes, refunds, payout releases and admin cancellations.
+- Bank account numbers are stored server-side and exposed to the UI only as last 4 digits.
+
+---
+
+## 4. Tests & checks
+
+```bash
+npm run typecheck    # tsc --noEmit
+npm test             # node:test unit tests (money, commission, booking lifecycle, validation)
+npm run build        # production build
+```
+
+Unit tests cover the pure business rules that must never regress:
+commission split and poisha rounding, payout eligibility, booking status transitions,
+review/payment guards, earnings summary and schema validation.
+
+---
+
+## 5. Deployment
+
+### Docker
+```bash
+docker build -t mbls .
+docker run -p 3000:3000 --env-file .env.production mbls
+```
+The server listens on `0.0.0.0:$PORT` (default 3000). Set the environment variables from
+`.env.example` in your host, and point the Supabase Site URL + payment callback URLs at the
+deployed domain (`https://your-domain/api/payments/callback`,
+`https://your-domain/api/payments/webhook`).
+
+### Vercel / Node host
+`npm run build` then `npm start`. Remember to add all environment variables to the host and
+to run both SQL migrations against the production Supabase project.
+
+### Post-deploy checklist
+1. `update public.profiles set role='admin'` for the admin account.
+2. Register a worker → approve it from `/dashboard/admin/workers`.
+3. Add a worker service → book it as a customer → check the commission on the booking.
+4. Configure the gateway and confirm a sandbox payment end-to-end before going live.
+
+---
+
+## 6. Project layout
+
+```
+app/
+  page.tsx                 landing page
+  services, workers        public browse + worker profile
+  login, register          OTP / email auth
+  dashboard/               role router + customer / worker / admin consoles
+  api/payments/            initiate, webhook (IPN), callback
+  actions/                 server actions: auth, booking, payment, worker, admin, locale
+components/                UI kit, site chrome, role-specific forms and buttons
+lib/
+  supabase/                browser, server and service-role clients
+  payments/gateway.ts      SSLCommerz init + validation (server only)
+  payments/verify.ts       webhook HMAC verification
+  money.ts, booking.ts     pure business rules (unit tested)
+  queries.ts, auth.ts, audit.ts, validation.ts, i18n/
+supabase/migrations/       schema, RLS, functions, seed data
+tests/                     node:test unit tests
+```

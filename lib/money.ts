@@ -93,8 +93,9 @@ export function formatMoney(amount: number, locale: "en" | "bn" = "en"): string 
 export function formatMoneyCompact(amount: number, locale: "en" | "bn" = "en"): string {
   const value = roundMoney(amount);
   const abs = Math.abs(value);
-  if (abs >= 1_000_000) return formatMoney(value / 1_000_000, locale).replace(/\.00$/, "") + "M";
-  if (abs >= 1_000) return formatMoney(value / 1_000, locale).replace(/\.00$/, "") + "K";
+  const trim = (text: string) => text.replace(/\.0+$/, "");
+  if (abs >= 1_000_000) return `${trim(formatMoney(value / 1_000_000, locale))}M`;
+  if (abs >= 1_000) return `${trim(formatMoney(value / 1_000, locale))}K`;
   return formatMoney(value, locale);
 }
 
