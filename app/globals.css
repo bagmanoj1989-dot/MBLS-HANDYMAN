@@ -1,0 +1,119 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand-50: #ecfdf8;
+  --color-brand-100: #d1faee;
+  --color-brand-200: #a7f3dd;
+  --color-brand-300: #6ee7c6;
+  --color-brand-400: #34d3ac;
+  --color-brand-500: #12b58f;
+  --color-brand-600: #059277;
+  --color-brand-700: #047561;
+  --color-brand-800: #075c4e;
+  --color-brand-900: #084c42;
+  --color-brand-950: #022c27;
+
+  --color-ink-50: #f6f7f9;
+  --color-ink-100: #eceef2;
+  --color-ink-200: #d5d9e2;
+  --color-ink-300: #b1b9c8;
+  --color-ink-400: #8792a8;
+  --color-ink-500: #69758d;
+  --color-ink-600: #535e74;
+  --color-ink-700: #444d5f;
+  --color-ink-800: #3b4250;
+  --color-ink-900: #343a45;
+  --color-ink-950: #22262e;
+
+  --color-accent-400: #fbbf24;
+  --color-accent-500: #f59e0b;
+  --color-accent-600: #d97706;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Noto Sans Bengali", "Hind Siliguri", "Helvetica Neue", Arial, sans-serif;
+
+  --radius-xl2: 1.25rem;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--color-ink-50);
+    color: var(--color-ink-900);
+    font-family: var(--font-sans);
+    min-height: 100dvh;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.015em;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-brand-600);
+    outline-offset: 2px;
+  }
+
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+}
+
+@utility container-page {
+  width: 100%;
+  margin-inline: auto;
+  max-width: 78rem;
+  padding-inline: 1rem;
+}
+
+@media (min-width: 768px) {
+  .container-page {
+    padding-inline: 1.75rem;
+  }
+}
+
+/* Branded gradient used by hero + auth screens */
+.brand-gradient {
+  background-image: radial-gradient(
+      circle at 15% 15%,
+      rgba(18, 181, 143, 0.35),
+      transparent 55%
+    ),
+    radial-gradient(circle at 85% 10%, rgba(245, 158, 11, 0.25), transparent 45%),
+    linear-gradient(135deg, #022c27 0%, #047561 55%, #075c4e 100%);
+}
+
+.card {
+  background-color: #fff;
+  border: 1px solid var(--color-ink-200);
+  border-radius: 1rem;
+  box-shadow: 0 1px 2px rgba(34, 38, 46, 0.04);
+}
+
+.skeleton {
+  background: linear-gradient(90deg, #eceef2 25%, #f6f7f9 50%, #eceef2 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s infinite;
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+/* Bengali gets slightly taller line-height for readability */
+html[lang="bn"] body {
+  line-height: 1.75;
+}
