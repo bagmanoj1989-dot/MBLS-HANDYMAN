@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import {
   hasServiceRole,
   hasSupabaseEnv,
+  serviceRoleKeyIsJwt,
   supabaseAnonKey,
   supabaseConfigDiagnostics,
   supabaseServiceRoleKey,
@@ -90,6 +91,7 @@ export async function GET(request: Request) {
       configured: hasServiceRole(),
       valid: false,
       can_read_profiles: false,
+      http_status: null as number | null,
       error: null as ProbeError,
     },
     auth: {
@@ -122,8 +124,10 @@ export async function GET(request: Request) {
 
   // 1. REST + schema reachability with the public (RLS-bound) key.
   try {
+    // The catalogue table is public.service_categories (seeded by
+    // 0002_seed_categories.sql); a zero count means the seed is not applied.
     const { count, error } = await anon
-      .from("categories")
+      .from("service_categories")
       .select("id", { count: "exact", head: true });
     if (error) {
       body.database.error = probeError(error, secrets());
@@ -164,18 +168,27 @@ export async function GET(request: Request) {
     };
   }
 
-  // 3. Service-role key validity (server-only client; RLS is bypassed by design here).
+  // 3. Service-role key validity, using the same header policy as the admin
+  //    client: opaque secret keys travel as `apikey` only, JWT keys as Bearer.
   if (hasServiceRole()) {
+    const serviceKey = supabaseServiceRoleKey();
     try {
-      const admin = createClient(url, supabaseServiceRoleKey(), {
-        auth: { persistSession: false, autoRefreshToken: false },
+      const headers: Record<string, string> = { apikey: serviceKey };
+      if (serviceRoleKeyIsJwt()) headers.authorization = `Bearer ${serviceKey}`;
+      const response = await fetch(`${url}/rest/v1/profiles?select=id&limit=1`, {
+        headers,
+        cache: "no-store",
       });
-      const { error } = await admin.from("profiles").select("id", { count: "exact", head: true });
-      if (error) {
-        body.service_role.error = probeError(error, secrets());
-      } else {
+      body.service_role.http_status = response.status;
+      if (response.ok) {
         body.service_role.valid = true;
         body.service_role.can_read_profiles = true;
+      } else {
+        const detail = sanitize(await response.text(), secrets());
+        body.service_role.error = {
+          code: `http_${response.status}`,
+          message: detail || "Service role key was rejected by Supabase",
+        };
       }
     } catch (error) {
       body.service_role.error = {
