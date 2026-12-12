@@ -357,7 +357,7 @@ const en: Dict = {
   "setup.sqlTitle": "Database setup",
   "setup.paymentTitle": "Payment gateway",
   "setup.paymentDesc":
-    "Online payment requires SSLCommerz credentials. Without them, bookings are still created and can be paid once configured.",
+    "Online payment uses Razorpay (India, INR) in test mode and stays disabled until RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET and PAYMENT_ENABLED=true are set. Without them, bookings are still created and can be paid offline.",
   "setup.docs": "Read the setup guide",
   "setup.notReady": "Setup required",
 
@@ -716,7 +716,7 @@ const bn: Dict = {
   "setup.envTitle": "প্রয়োজনীয় ভ্যারিয়েবল",
   "setup.sqlTitle": "ডেটাবেস সেটআপ",
   "setup.paymentTitle": "পেমেন্ট গেটওয়ে",
-  "setup.paymentDesc": "অনলাইন পেমেন্টের জন্য SSLCommerz ক্রেডেনশিয়াল দরকার। এটি ছাড়াও বুকিং তৈরি হয়।",
+  "setup.paymentDesc": "অনলাইন পেমেন্ট Razorpay (ভারত, INR) টেস্ট মোডে চলে এবং RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET ও PAYMENT_ENABLED=true সেট না করা পর্যন্ত বন্ধ থাকে। এটি ছাড়াও বুকিং তৈরি হয়।",
   "setup.docs": "সেটআপ গাইড পড়ুন",
   "setup.notReady": "সেটআপ প্রয়োজন",
 
