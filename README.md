@@ -77,11 +77,17 @@ npm run dev                    # http://localhost:3000
 
 ### Supabase
 1. Create a project at [supabase.com](https://supabase.com).
-2. **SQL Editor** → run the migrations in order:
+2. **SQL Editor** → run the three migrations in exactly this order:
    - `supabase/migrations/0001_schema.sql` — tables, enums, triggers, RLS policies,
-     storage buckets, seeded categories, `release_payout` function
-   - `supabase/migrations/0002_hardening.sql` — admin policies, `worker_directory` view,
-     `platform_settings.commission_percent`, revoked client access to payout release
+     authorisation helpers, `worker_directory` view, storage buckets, default
+     `platform_settings`, `release_payout` function (revoked from clients)
+   - `supabase/migrations/0002_seed_categories.sql` — the 10 service categories,
+     idempotent upsert on `slug`
+   - `supabase/migrations/0003_catalogue_grants.sql` — restores the public read grants
+     the app expects; idempotent and touches no rows
+   - Then re-run `revoke all on function public.release_payout(uuid, uuid) from public,
+     anon, authenticated;` because 0003's `grant execute on all functions` re-opens it
+   - Verify: `select count(*) from public.service_categories;` → expect `10`
 3. **Authentication → Providers**: enable *Email* and *Phone* (SMS provider, e.g. Twilio).
 4. **Authentication → URL Configuration**: Site URL = your app URL, redirect allow-list
    `https://your-app/auth/callback`.
@@ -163,7 +169,7 @@ deployed domain (`https://your-domain/api/payments/callback`,
 
 ### Vercel / Node host
 `npm run build` then `npm start`. Remember to add all environment variables to the host and
-to run both SQL migrations against the production Supabase project.
+to run all three SQL migrations (`0001`, `0002`, `0003`) against the production Supabase project.
 
 ### Post-deploy checklist
 1. `update public.profiles set role='admin'` for the admin account.
