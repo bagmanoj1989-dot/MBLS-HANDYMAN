@@ -118,6 +118,11 @@ export class RazorpayGateway implements PaymentGateway {
     return readEnv("RAZORPAY_KEY_ID");
   }
 
+  /** Public key id handed to Razorpay Checkout in the browser. Never the secret. */
+  keyIdForBrowser(): string {
+    return this.keyId();
+  }
+
   private keySecret(): string {
     return readEnv("RAZORPAY_KEY_SECRET");
   }
