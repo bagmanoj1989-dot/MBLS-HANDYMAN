@@ -20,9 +20,12 @@ test("roundMoney keeps two decimals", () => {
   assert.equal(roundMoney(Number.NaN), 0);
 });
 
-test("poisha conversion round trips", () => {
+test("minor unit conversion round trips (paise)", () => {
   assert.equal(toPoisha(12.34), 1234);
   assert.equal(fromPoisha(1234), 12.34);
+  // Razorpay expects the smallest INR unit: 1 rupee = 100 paise.
+  assert.equal(toPoisha(499), 49900);
+  assert.equal(fromPoisha(49900), 499);
 });
 
 test("commission splits the service price", () => {
@@ -69,9 +72,9 @@ test("amountsMatch tolerates a one poisha gateway difference", () => {
 });
 
 test("money formatting works in both languages", () => {
-  assert.equal(formatMoney(1234.5, "en"), "৳1,234.50");
-  assert.equal(formatMoney(1234.5, "bn"), "৳১,২৩৪.৫০");
-  assert.equal(formatMoneyCompact(12500, "en"), "৳12.5K");
+  assert.equal(formatMoney(1234.5, "en"), "₹1,234.50");
+  assert.equal(formatMoney(1234.5, "bn"), "₹১,২৩৪.৫০");
+  assert.equal(formatMoneyCompact(12500, "en"), "₹12.5K");
 });
 
 test("sumMoney avoids float drift", () => {
