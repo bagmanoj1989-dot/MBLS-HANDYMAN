@@ -6,6 +6,7 @@ import { canPay, type BookingStatus, type PaymentStatus } from "@/lib/booking";
 import { getPaymentGateway, paymentGatewayConfigured } from "@/lib/payments/gateway";
 import { appUrlFromRequest } from "@/lib/config/app-url";
 import { writeAudit } from "@/lib/audit";
+import { CURRENCY } from "@/lib/money";
 
 function backToBooking(request: Request, bookingId: string, flag: string) {
   const origin = appUrlFromRequest(request);
@@ -13,9 +14,12 @@ function backToBooking(request: Request, bookingId: string, flag: string) {
 }
 
 /**
- * Starts a hosted-checkout payment session.
- * The gateway credentials never leave the server; the browser only receives the
- * provider's redirect URL.
+ * Starts a Razorpay (INR) checkout session.
+ *
+ * The key secret never leaves the server: the browser only ever receives the
+ * public key id and an order id, both handed to our own /payments/checkout page.
+ * Payments stay disabled unless PAYMENT_ENABLED=true and the test/live key pair
+ * matches PAYMENT_MODE.
  */
 export async function POST(request: Request) {
   const user = await getCurrentUser();
@@ -65,7 +69,7 @@ export async function POST(request: Request) {
       bookingId: booking.id,
       bookingCode: booking.booking_code,
       amount: Number(booking.total_amount),
-      currency: "BDT",
+      currency: CURRENCY,
       customerName: user.profile?.full_name ?? "MBLS customer",
       customerPhone: user.profile?.phone ?? "",
       customerEmail: user.email,
@@ -76,14 +80,20 @@ export async function POST(request: Request) {
 
     const admin = createSupabaseAdminClient();
     if (admin) {
-      await admin.from("payments").insert({
+      const baseRow = {
         booking_id: booking.id,
         provider: gateway.id,
         provider_ref: init.providerRef,
         amount: Number(booking.total_amount),
-        currency: "BDT",
-        status: "pending",
-      });
+        currency: init.currency,
+        status: "pending" as PaymentStatus,
+      };
+      // gateway_mode is added by 0004_razorpay_inr.sql; fall back to the base row
+      // so an un-migrated database never blocks the customer flow.
+      const { error } = await admin
+        .from("payments")
+        .insert({ ...baseRow, gateway_mode: init.mode });
+      if (error) await admin.from("payments").insert(baseRow);
     }
 
     await writeAudit({
@@ -92,7 +102,13 @@ export async function POST(request: Request) {
       action: "payment.initiated",
       entityType: "booking",
       entityId: booking.id,
-      metadata: { provider: gateway.id, amount: Number(booking.total_amount) },
+      metadata: {
+        provider: gateway.id,
+        mode: init.mode,
+        orderId: init.orderId,
+        amount: Number(booking.total_amount),
+        currency: init.currency,
+      },
     });
 
     return NextResponse.redirect(init.redirectUrl, 303);
