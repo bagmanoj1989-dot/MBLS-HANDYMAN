@@ -99,6 +99,15 @@ export function hasSupabaseEnv(): boolean {
   return isValidSupabaseUrl(supabaseUrl()) && supabaseAnonKey().length > 0;
 }
 
+/**
+ * Legacy Supabase keys are JWTs (three dot-separated segments). New-style
+ * secret keys (`sb_secret_…`) are opaque, and PostgREST rejects them when they
+ * arrive as `Authorization: Bearer`, so those must be sent as `apikey` only.
+ */
+export function serviceRoleKeyIsJwt(): boolean {
+  return supabaseServiceRoleKey().split(".").length === 3;
+}
+
 /** Server-only privileged configuration is present and usable. */
 export function hasServiceRole(): boolean {
   return isValidSupabaseUrl(supabaseUrl()) && supabaseServiceRoleKey().length > 0;
