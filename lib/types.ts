@@ -184,6 +184,12 @@ export type SessionUser = {
   phone: string | null;
   email: string | null;
   locale: "en" | "bn";
+  /** Raw profile row fields needed by the payment gateway payload. */
+  profile: {
+    full_name: string | null;
+    phone: string | null;
+    city: string | null;
+  };
 };
 
 export type AdminStats = {

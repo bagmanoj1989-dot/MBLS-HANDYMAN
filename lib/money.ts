@@ -30,12 +30,16 @@ export function clampCommissionPercent(percent: number): number {
 
 export type MoneySplit = {
   /** What the customer is charged. */
-  total: number;
-  /** MBLS commission. */
-  commission: number;
+  amount: number;
+  /** MBLS commission withheld from the worker payout. */
+  commissionAmount: number;
   /** What the worker receives. */
-  payout: number;
+  workerPayout: number;
   commissionPercent: number;
+  /** Aliases kept so call sites can read either naming. */
+  total: number;
+  commission: number;
+  payout: number;
 };
 
 /**
@@ -47,7 +51,15 @@ export function computeCommission(amount: number, commissionPercent: number): Mo
   const percent = clampCommissionPercent(commissionPercent);
   const commission = roundMoney((toPoisha(total) * percent) / 100 / 100);
   const payout = roundMoney(total - commission);
-  return { total, commission, payout, commissionPercent: percent };
+  return {
+    amount: total,
+    commissionAmount: commission,
+    workerPayout: payout,
+    commissionPercent: percent,
+    total,
+    commission,
+    payout,
+  };
 }
 
 /** Guard against a payment amount that does not match the booking. */

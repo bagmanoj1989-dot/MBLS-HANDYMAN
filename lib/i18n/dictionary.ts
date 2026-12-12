@@ -753,24 +753,46 @@ export function translate(locale: Locale, key: string, vars?: Record<string, str
   return text;
 }
 
-/** Pick the localised variant of a database row that stores *_en / *_bn columns. */
+/**
+ * Pick the localised variant of a database row that stores *_en / *_bn columns.
+ * Categories use name_*, worker services use title_*; both shapes are accepted.
+ */
 export function localized(
   locale: Locale,
-  record: { name_en?: string | null; name_bn?: string | null } | null | undefined,
+  record:
+    | {
+        name_en?: string | null;
+        name_bn?: string | null;
+        title_en?: string | null;
+        title_bn?: string | null;
+      }
+    | null
+    | undefined,
   fallback = "",
 ): string {
   if (!record) return fallback;
-  if (locale === "bn" && record.name_bn) return record.name_bn;
-  return record.name_en ?? fallback;
+  const en = (record.name_en ?? record.title_en ?? "").trim();
+  const bn = (record.name_bn ?? record.title_bn ?? "").trim();
+  if (locale === "bn") return bn || en || fallback;
+  return en || bn || fallback;
 }
 
 export function localizedDescription(
   locale: Locale,
-  record: { description_en?: string | null; description_bn?: string | null } | null | undefined,
+  record:
+    | {
+        description_en?: string | null;
+        description_bn?: string | null;
+        description?: string | null;
+      }
+    | null
+    | undefined,
 ): string {
   if (!record) return "";
-  if (locale === "bn" && record.description_bn) return record.description_bn;
-  return record.description_en ?? "";
+  const en = (record.description_en ?? record.description ?? "").trim();
+  const bn = (record.description_bn ?? "").trim();
+  if (locale === "bn") return bn || en;
+  return en || bn;
 }
 
 export function statusKey(status: string | null | undefined): string {

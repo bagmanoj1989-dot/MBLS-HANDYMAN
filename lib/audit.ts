@@ -31,3 +31,6 @@ export async function logAudit(entry: AuditEntry): Promise<void> {
   });
   if (error) console.error("[audit] insert failed:", error.message);
 }
+
+/** Alias used by the server actions. */
+export const writeAudit = logAudit;

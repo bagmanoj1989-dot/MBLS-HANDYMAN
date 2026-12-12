@@ -11,11 +11,6 @@ export async function getLocale(): Promise<Locale> {
 
 export type Translator = (key: string, vars?: Record<string, string | number>) => string;
 
-export async function getTranslator(): Promise<{ locale: Locale; t: Translator }> {
-  const locale = await getLocale();
-  return { locale, t: (key, vars) => translate(locale, key, vars) };
-}
-
 export function getTranslator(locale: Locale): Translator {
   return (key, vars) => translate(locale, key, vars);
 }

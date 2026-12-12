@@ -172,3 +172,8 @@ export function getPaymentGateway(): PaymentGateway {
 export function paymentGatewayConfigured(): boolean {
   return getPaymentGateway().isConfigured();
 }
+
+/** Human readable gateway name for the admin settings screen. */
+export function getGatewayLabel(): string {
+  return getPaymentGateway().label;
+}

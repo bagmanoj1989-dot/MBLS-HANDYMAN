@@ -78,6 +78,7 @@ export async function getCategoryBySlug(slug: string): Promise<ServiceCategory |
 
 export type WorkerCard = {
   id: string;
+  status?: string;
   full_name: string | null;
   avatar_url: string | null;
   bio_en: string | null;

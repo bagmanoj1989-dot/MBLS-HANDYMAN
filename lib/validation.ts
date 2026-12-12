@@ -28,6 +28,7 @@ export const registerSchema = z.object({
 });
 
 export const bookingSchema = z.object({
+  workerId: z.uuid("Choose a worker"),
   workerServiceId: z.uuid("Choose a service"),
   scheduledDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a date"),
   scheduledSlot: z.string().regex(/^\d{2}:\d{2}$/, "Choose a time"),
@@ -112,6 +113,14 @@ export const reviewSchema = z.object({
 export const cancelBookingSchema = z.object({
   bookingId: z.uuid(),
   reason: z.string().trim().max(300).optional().or(z.literal("")),
+});
+
+/** Alias used by the customer booking actions. */
+export const cancelSchema = cancelBookingSchema;
+
+/** Admin release of a completed booking's payout. */
+export const payoutReleaseSchema = z.object({
+  bookingId: z.uuid("Choose a booking"),
 });
 
 export type FieldErrors = Record<string, string>;
