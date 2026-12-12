@@ -1,0 +1,166 @@
+import { NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+
+import {
+  APP_URL,
+  SUPABASE_ANON_KEY,
+  SUPABASE_SERVICE_ROLE_KEY,
+  SUPABASE_URL,
+  hasServiceRole,
+  hasSupabaseEnv,
+} from "@/lib/supabase/config";
+import { paymentGatewayConfigured } from "@/lib/payments/gateway";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+/**
+ * Safe configuration health check.
+ *
+ * Reports only booleans, counts and provider error codes — never a key, token,
+ * connection string or user record. Safe to expose publicly and safe to call
+ * while the project is still unconfigured.
+ */
+
+type ProbeError = { code: string; message: string } | null;
+
+function sanitize(message: string | undefined, secrets: string[]): string {
+  let text = (message ?? "").slice(0, 200);
+  for (const secret of secrets) {
+    if (secret && secret.length > 6) text = text.split(secret).join("[redacted]");
+  }
+  return text;
+}
+
+function probeError(error: { code?: string; message?: string } | null, secrets: string[]): ProbeError {
+  if (!error) return null;
+  return {
+    code: error.code ?? "unknown",
+    message: sanitize(error.message, secrets),
+  };
+}
+
+const secrets = () => [SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY];
+
+export async function GET() {
+  const env = {
+    NEXT_PUBLIC_SUPABASE_URL: Boolean(SUPABASE_URL),
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: Boolean(SUPABASE_ANON_KEY),
+    SUPABASE_SERVICE_ROLE_KEY: Boolean(SUPABASE_SERVICE_ROLE_KEY),
+    NEXT_PUBLIC_APP_URL: Boolean(APP_URL),
+    payment_gateway: paymentGatewayConfigured(),
+  };
+
+  const body = {
+    service: "MBLS",
+    env,
+    database: {
+      configured: hasSupabaseEnv(),
+      reachable: false,
+      schema_ready: false,
+      category_count: null as number | null,
+      error: null as ProbeError,
+    },
+    service_role: {
+      configured: hasServiceRole(),
+      valid: false,
+      can_read_profiles: false,
+      error: null as ProbeError,
+    },
+    auth: {
+      configured: hasSupabaseEnv(),
+      reachable: false,
+      email_provider: false,
+      phone_provider: false,
+      signups_enabled: null as boolean | null,
+      error: null as ProbeError,
+    },
+  };
+
+  if (!hasSupabaseEnv()) {
+    return NextResponse.json(
+      { ...body, ok: false, status: "not_configured" },
+      { status: 503, headers: { "cache-control": "no-store" } },
+    );
+  }
+
+  const anon = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  // 1. REST + schema reachability with the public (RLS-bound) key.
+  try {
+    const { count, error } = await anon
+      .from("categories")
+      .select("id", { count: "exact", head: true });
+    if (error) {
+      body.database.error = probeError(error, secrets());
+    } else {
+      body.database.reachable = true;
+      body.database.schema_ready = true;
+      body.database.category_count = count ?? 0;
+    }
+  } catch (error) {
+    body.database.error = {
+      code: "fetch_failed",
+      message: sanitize(error instanceof Error ? error.message : String(error), secrets()),
+    };
+  }
+
+  // 2. Auth service settings (public endpoint, key sent as a header only).
+  try {
+    const response = await fetch(`${SUPABASE_URL}/auth/v1/settings`, {
+      headers: { apikey: SUPABASE_ANON_KEY, authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      body.auth.error = { code: `http_${response.status}`, message: "Auth settings endpoint rejected the anon key" };
+    } else {
+      const settings = (await response.json()) as {
+        external?: Record<string, boolean>;
+        disable_signup?: boolean;
+      };
+      body.auth.reachable = true;
+      body.auth.email_provider = Boolean(settings.external?.email);
+      body.auth.phone_provider = Boolean(settings.external?.phone);
+      body.auth.signups_enabled = settings.disable_signup === true ? false : true;
+    }
+  } catch (error) {
+    body.auth.error = {
+      code: "fetch_failed",
+      message: sanitize(error instanceof Error ? error.message : String(error), secrets()),
+    };
+  }
+
+  // 3. Service-role key validity (server-only client; RLS is bypassed by design here).
+  if (hasServiceRole()) {
+    try {
+      const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      const { error } = await admin.from("profiles").select("id", { count: "exact", head: true });
+      if (error) {
+        body.service_role.error = probeError(error, secrets());
+      } else {
+        body.service_role.valid = true;
+        body.service_role.can_read_profiles = true;
+      }
+    } catch (error) {
+      body.service_role.error = {
+        code: "fetch_failed",
+        message: sanitize(error instanceof Error ? error.message : String(error), secrets()),
+      };
+    }
+  }
+
+  const ok =
+    body.database.reachable &&
+    body.database.schema_ready &&
+    body.auth.reachable &&
+    (!body.service_role.configured || body.service_role.valid);
+
+  return NextResponse.json(
+    { ...body, ok, status: ok ? "healthy" : "degraded" },
+    { status: ok ? 200 : 503, headers: { "cache-control": "no-store" } },
+  );
+}
