@@ -2,7 +2,7 @@ import "server-only";
 
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
-import { SUPABASE_ANON_KEY, SUPABASE_URL, hasSupabaseEnv } from "./config";
+import { hasSupabaseEnv, supabaseAnonKey, supabaseUrl } from "./config";
 
 /**
  * Request-scoped Supabase client that runs with the visitor's session.
@@ -13,7 +13,7 @@ export async function createSupabaseServerClient() {
 
   const cookieStore = await cookies();
 
-  return createServerClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  return createServerClient(supabaseUrl(), supabaseAnonKey(), {
     cookies: {
       getAll() {
         return cookieStore.getAll();
