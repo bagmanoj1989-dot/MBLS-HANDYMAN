@@ -7,9 +7,9 @@
  * - `NEXT_PUBLIC_APP_URL` — optional canonical URL. When it is absent the app
  *   uses the public URL of the incoming request (the platform-provided host),
  *   so no production domain has to be invented.
- * - the SSLCommerz names — optional. Online payment stays disabled until real
- *   store credentials and a webhook secret are configured. No placeholder
- *   values are ever required or injected.
+ * - the Razorpay names — optional. Online payment stays disabled until
+ *   `PAYMENT_ENABLED=true` AND a matching key id/secret pair exist. No
+ *   placeholder value is ever assumed or injected.
  */
 
 /** Read an optional variable by name; returns "" when unset. */
@@ -22,6 +22,11 @@ export function hasEnv(name: string): boolean {
   return readEnv(name).length > 0;
 }
 
+/** Read a boolean flag; only the exact word "true" (any case) enables it. */
+export function flagEnv(name: string): boolean {
+  return readEnv(name).toLowerCase() === "true";
+}
+
 /** The only variables without which the application cannot work at all. */
 export const REQUIRED_ENV_NAMES = [
   "NEXT_PUBLIC_SUPABASE_URL",
@@ -32,13 +37,21 @@ export const REQUIRED_ENV_NAMES = [
 /** Optional integration variables — absent values disable the feature, not the app. */
 export const OPTIONAL_ENV_NAMES = ["NEXT_PUBLIC_APP_URL"] as const;
 
-/** Online payment credentials. Both values are required before payment is enabled. */
+/**
+ * Razorpay (INR) payment variables.
+ *
+ * `PAYMENT_ENABLED` is the master switch and is OFF unless it is literally
+ * "true": a deployment that only has keys can never charge a customer by
+ * accident. `PAYMENT_MODE` is "test" unless it is literally "live", and the key
+ * prefix is cross-checked against it (rzp_test_ / rzp_live_).
+ */
 export const PAYMENT_ENV_NAMES = [
+  "PAYMENT_ENABLED",
   "PAYMENT_GATEWAY",
-  "SSLCOMMERZ_STORE_ID",
-  "SSLCOMMERZ_STORE_PASSWORD",
-  "SSLCOMMERZ_SANDBOX",
-  "PAYMENT_WEBHOOK_SECRET",
+  "PAYMENT_MODE",
+  "RAZORPAY_KEY_ID",
+  "RAZORPAY_KEY_SECRET",
+  "RAZORPAY_WEBHOOK_SECRET",
 ] as const;
 
 /** Presence map for the setup screen and the health endpoint (never values). */
