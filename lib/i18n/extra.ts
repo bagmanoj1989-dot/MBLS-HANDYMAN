@@ -254,7 +254,7 @@ export const extraEn: Dict = {
   "worker.serviceSaved": "Service saved.",
   "worker.services": "Services",
   "worker.servicesHint": "Set the services and prices customers can book.",
-  "worker.servicesNote": "Prices are in BDT per job.",
+  "worker.servicesNote": "Prices are in INR (₹) per job.",
   "worker.servicesOffered": "Services offered",
   "worker.servicesTitle": "My services",
   "worker.skills": "Skills",
