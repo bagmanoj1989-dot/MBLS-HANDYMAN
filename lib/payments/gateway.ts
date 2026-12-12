@@ -1,16 +1,25 @@
 import "server-only";
 
 import { resolveAppUrl } from "@/lib/config/app-url";
-import { readEnv } from "@/lib/config/env";
+import { flagEnv, readEnv } from "@/lib/config/env";
+import { CURRENCY, fromMinorUnits, toMinorUnits } from "@/lib/money";
+import { verifyRazorpayCheckoutSignature } from "@/lib/payments/verify";
 
 /**
- * Payment gateway abstraction. Only a server-side implementation exists:
- * store credentials and verification calls never reach the browser.
+ * Payment gateway abstraction — Razorpay, India (INR).
  *
- * The gateway is OPTIONAL: without real store credentials every entry point
- * reports "not configured" and the customer flows continue to work (pay on
- * completion / offline settlement). No placeholder credential is ever assumed.
+ * Only a server-side implementation exists: key secret, order creation, capture
+ * and verification calls never reach the browser. The browser receives nothing
+ * but the public key id and an order id.
+ *
+ * Online payment is OPTIONAL and OFF by default. It becomes available only when
+ * `PAYMENT_ENABLED=true` AND a key id/secret pair exist AND the key prefix
+ * matches `PAYMENT_MODE` (rzp_test_ / rzp_live_). No placeholder credential is
+ * ever assumed, so a half-configured deployment shows "not enabled" instead of
+ * pretending to charge a customer.
  */
+
+export type PaymentMode = "test" | "live";
 
 export type PaymentInitInput = {
   bookingId: string;
@@ -26,8 +35,26 @@ export type PaymentInitInput = {
 };
 
 export type PaymentInitResult = {
+  /** Where the browser goes next: our own page that opens Razorpay Checkout. */
   redirectUrl: string;
+  /** Provider order id — stored as payments.provider_ref. */
   providerRef: string;
+  orderId: string;
+  /** Public key id only. The secret never leaves the server. */
+  publicKey: string;
+  mode: PaymentMode;
+  amountMinor: number;
+  currency: string;
+};
+
+export type PaymentRef = {
+  orderId: string;
+  paymentId: string;
+  /** Razorpay checkout handoff signature; absent for webhook-sourced checks. */
+  signature?: string | null;
+  /** Booking amount we expect the provider to have collected. */
+  expectedAmount?: number;
+  expectedCurrency?: string;
 };
 
 export type PaymentVerification = {
@@ -44,134 +71,269 @@ export interface PaymentGateway {
   readonly id: string;
   readonly label: string;
   isConfigured(): boolean;
+  mode(): PaymentMode;
   initiate(input: PaymentInitInput): Promise<PaymentInitResult>;
-  verify(valId: string): Promise<PaymentVerification>;
+  verify(ref: PaymentRef): Promise<PaymentVerification>;
 }
 
-const SANDBOX_BASE = "https://sandbox.sslcommerz.com";
-const LIVE_BASE = "https://securepay.sslcommerz.com";
+const RAZORPAY_API = "https://api.razorpay.com/v1";
 
-/** Live endpoints are only used when an operator explicitly sets SSLCOMMERZ_SANDBOX=false. */
-function gatewayBase(): string {
-  return readEnv("SSLCOMMERZ_SANDBOX") === "false" ? LIVE_BASE : SANDBOX_BASE;
+/** Razorpay's minimum chargeable amount is ₹1.00 (100 paise). */
+const MIN_AMOUNT_MINOR = 100;
+
+type RazorpayPayment = {
+  id?: string;
+  order_id?: string | null;
+  status?: string;
+  amount?: number;
+  currency?: string;
+  method?: string;
+  card?: { network?: string; last4?: string };
+  bank?: string;
+  wallet?: string;
+  vpa?: string;
+  error_description?: string | null;
+};
+
+type RazorpayError = { error?: { code?: string; description?: string } };
+
+function describeMethod(payment: RazorpayPayment): string | null {
+  const method = (payment.method ?? "").trim();
+  if (!method) return null;
+  if (method === "card" && payment.card) {
+    const network = payment.card.network ?? "card";
+    return payment.card.last4 ? `${network} ••••${payment.card.last4}` : network;
+  }
+  if (method === "upi" && payment.vpa) return `upi ${payment.vpa}`;
+  if (method === "netbanking" && payment.bank) return `netbanking ${payment.bank}`;
+  if (method === "wallet" && payment.wallet) return `wallet ${payment.wallet}`;
+  return method;
 }
 
-function storeId(): string {
-  return readEnv("SSLCOMMERZ_STORE_ID");
-}
+export class RazorpayGateway implements PaymentGateway {
+  readonly id = "razorpay";
+  readonly label = "Razorpay (India · INR)";
 
-function storePassword(): string {
-  return readEnv("SSLCOMMERZ_STORE_PASSWORD");
-}
+  private keyId(): string {
+    return readEnv("RAZORPAY_KEY_ID");
+  }
 
-export class SslcommerzGateway implements PaymentGateway {
-  readonly id = "sslcommerz";
-  readonly label = "SSLCommerz";
+  private keySecret(): string {
+    return readEnv("RAZORPAY_KEY_SECRET");
+  }
+
+  webhookSecret(): string {
+    return readEnv("RAZORPAY_WEBHOOK_SECRET");
+  }
+
+  mode(): PaymentMode {
+    return readEnv("PAYMENT_MODE").toLowerCase() === "live" ? "live" : "test";
+  }
+
+  /**
+   * Reasons checkout must stay disabled. Every entry is a configuration fact,
+   * never a secret value.
+   */
+  blockers(): string[] {
+    const list: string[] = [];
+    if (!flagEnv("PAYMENT_ENABLED")) list.push("payment_disabled");
+
+    const selected = readEnv("PAYMENT_GATEWAY").toLowerCase();
+    if (selected && selected !== this.id) list.push("gateway_not_supported");
+
+    const keyId = this.keyId();
+    if (!keyId) list.push("missing_key_id");
+    if (!this.keySecret()) list.push("missing_key_secret");
+
+    if (keyId.startsWith("rzp_live_") && this.mode() === "test") list.push("live_key_in_test_mode");
+    if (keyId.startsWith("rzp_test_") && this.mode() === "live") list.push("test_key_in_live_mode");
+
+    return list;
+  }
+
+  /** Non-blocking gaps: checkout works, but the async confirmation channel is off. */
+  warnings(): string[] {
+    const list: string[] = [];
+    if (!this.webhookSecret()) list.push("missing_webhook_secret");
+    if (this.mode() === "test") list.push("test_mode");
+    return list;
+  }
 
   isConfigured(): boolean {
-    return Boolean(storeId() && storePassword());
+    return this.blockers().length === 0;
+  }
+
+  private authHeader(): string {
+    const raw = `${this.keyId()}:${this.keySecret()}`;
+    return `Basic ${Buffer.from(raw, "utf8").toString("base64")}`;
+  }
+
+  private async call(path: string, init?: RequestInit): Promise<Response> {
+    return fetch(`${RAZORPAY_API}${path}`, {
+      ...init,
+      headers: {
+        authorization: this.authHeader(),
+        "content-type": "application/json",
+        ...(init?.headers ?? {}),
+      },
+      cache: "no-store",
+    });
   }
 
   async initiate(input: PaymentInitInput): Promise<PaymentInitResult> {
-    if (!this.isConfigured()) throw new Error("PAYMENT_NOT_CONFIGURED");
-
-    // Canonical URL: explicit setting, otherwise the public URL of this request.
-    const base = await resolveAppUrl();
-    const callbackToken = readEnv("PAYMENT_WEBHOOK_SECRET");
-    const tokenQuery = callbackToken ? `?token=${encodeURIComponent(callbackToken)}` : "";
-
-    const body = new URLSearchParams({
-      store_id: storeId(),
-      store_passwd: storePassword(),
-      total_amount: input.amount.toFixed(2),
-      currency: input.currency || "BDT",
-      tran_id: input.bookingCode,
-      success_url: `${base}/payments/return?result=success${tokenQuery ? "&" + tokenQuery.slice(1) : ""}`,
-      fail_url: `${base}/payments/return?result=fail${tokenQuery ? "&" + tokenQuery.slice(1) : ""}`,
-      cancel_url: `${base}/payments/return?result=cancel${tokenQuery ? "&" + tokenQuery.slice(1) : ""}`,
-      ipn_url: `${base}/api/payments/ipn${tokenQuery}`,
-      cus_name: input.customerName || "MBLS customer",
-      cus_email: input.customerEmail || "customer@mbls.local",
-      cus_add1: "Dhaka",
-      cus_city: input.customerCity || "Dhaka",
-      cus_country: "Bangladesh",
-      cus_phone: input.customerPhone || "01700000000",
-      shipping_method: "NO",
-      product_name: input.productName,
-      product_category: input.productCategory || "Home service",
-      product_profile: "general",
-      value_a: input.bookingId,
-    });
-
-    const response = await fetch(`${gatewayBase()}/gwprocess/v4/api.php`, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: body.toString(),
-      cache: "no-store",
-    });
-
-    if (!response.ok) throw new Error(`PAYMENT_GATEWAY_HTTP_${response.status}`);
-
-    const payload = (await response.json()) as {
-      status?: string;
-      GatewayPageURL?: string;
-      sessionkey?: string;
-      failedreason?: string;
-    };
-
-    if (payload.status !== "SUCCESS" || !payload.GatewayPageURL) {
-      throw new Error(`PAYMENT_INIT_FAILED: ${payload.failedreason ?? payload.status ?? "unknown"}`);
+    if (!this.isConfigured()) {
+      throw new Error(`PAYMENT_NOT_CONFIGURED: ${this.blockers().join(",")}`);
     }
 
-    return { redirectUrl: payload.GatewayPageURL, providerRef: payload.sessionkey ?? input.bookingCode };
+    const currency = (input.currency || CURRENCY).toUpperCase();
+    const amountMinor = toMinorUnits(input.amount);
+    if (amountMinor < MIN_AMOUNT_MINOR) throw new Error("PAYMENT_AMOUNT_TOO_SMALL");
+
+    const response = await this.call("/orders", {
+      method: "POST",
+      body: JSON.stringify({
+        amount: amountMinor,
+        currency,
+        // Razorpay caps `receipt` at 40 characters.
+        receipt: input.bookingCode.slice(0, 40),
+        notes: {
+          bookingId: input.bookingId,
+          bookingCode: input.bookingCode,
+          mode: this.mode(),
+        },
+      }),
+    });
+
+    const payload = (await response.json().catch(() => null)) as
+      | (RazorpayPayment & RazorpayError & { id?: string })
+      | null;
+
+    if (!response.ok || !payload?.id) {
+      const reason = payload?.error?.description ?? `http_${response.status}`;
+      throw new Error(`PAYMENT_INIT_FAILED: ${reason}`);
+    }
+
+    const base = await resolveAppUrl();
+    return {
+      redirectUrl: `${base}/payments/checkout?order=${encodeURIComponent(payload.id)}&booking=${encodeURIComponent(input.bookingId)}`,
+      providerRef: payload.id,
+      orderId: payload.id,
+      publicKey: this.keyId(),
+      mode: this.mode(),
+      amountMinor,
+      currency,
+    };
   }
 
-  async verify(valId: string): Promise<PaymentVerification> {
+  async verify(ref: PaymentRef): Promise<PaymentVerification> {
     if (!this.isConfigured()) throw new Error("PAYMENT_NOT_CONFIGURED");
-    if (!valId) throw new Error("PAYMENT_VAL_ID_MISSING");
 
-    const url = new URL(`${gatewayBase()}/validator/api/validationserverAPI.php`);
-    url.searchParams.set("val_id", valId);
-    url.searchParams.set("store_id", storeId());
-    url.searchParams.set("store_passwd", storePassword());
-    url.searchParams.set("format", "json");
+    const { orderId, paymentId } = ref;
+    if (!orderId || !paymentId) throw new Error("PAYMENT_REFERENCE_MISSING");
 
-    const response = await fetch(url.toString(), { cache: "no-store" });
-    if (!response.ok) throw new Error(`PAYMENT_VERIFY_HTTP_${response.status}`);
+    // 1. Checkout handoff signature. Skipped for webhook-sourced checks, which
+    //    are authenticated by the webhook signature plus the API lookup below.
+    if (ref.signature) {
+      const signatureOk = verifyRazorpayCheckoutSignature({
+        orderId,
+        paymentId,
+        signature: ref.signature,
+        keySecret: this.keySecret(),
+      });
+      if (!signatureOk) {
+        return {
+          paid: false,
+          transactionId: paymentId,
+          amount: null,
+          currency: null,
+          status: "SIGNATURE_MISMATCH",
+          method: null,
+          raw: null,
+        };
+      }
+    }
 
-    const payload = (await response.json()) as {
-      status?: string;
-      amount?: string;
-      currency?: string;
-      tran_id?: string;
-      bank_tran_id?: string;
-      card_type?: string;
-      card_issuer?: string;
-      risk_level?: string;
-    };
+    // 2. Server-to-server lookup. The browser response and the webhook body are
+    //    both treated as claims; only this call decides whether money arrived.
+    let payment = await this.fetchPayment(paymentId);
+    if (!payment) {
+      return {
+        paid: false,
+        transactionId: paymentId,
+        amount: null,
+        currency: null,
+        status: "NOT_FOUND",
+        method: null,
+        raw: null,
+      };
+    }
 
-    const status = (payload.status ?? "").toUpperCase();
-    const paid = status === "VALID" || status === "VALIDATED";
+    if (payment.order_id && payment.order_id !== orderId) {
+      return {
+        paid: false,
+        transactionId: payment.id ?? paymentId,
+        amount: fromMinorUnits(payment.amount ?? 0),
+        currency: (payment.currency ?? "").toUpperCase() || null,
+        status: "ORDER_MISMATCH",
+        method: describeMethod(payment),
+        raw: payment,
+      };
+    }
+
+    // 3. Accounts without auto-capture return "authorized"; capture it now so a
+    //    verified payment is immediately usable for payout release.
+    if ((payment.status ?? "").toLowerCase() === "authorized") {
+      const captured = await this.capture(payment);
+      if (captured) payment = captured;
+    }
+
+    const amountMinor = payment.amount ?? 0;
+    const currency = (payment.currency ?? "").toUpperCase();
+    const expectedCurrency = (ref.expectedCurrency ?? CURRENCY).toUpperCase();
+    const amountOk =
+      ref.expectedAmount === undefined || Math.abs(amountMinor - toMinorUnits(ref.expectedAmount)) <= 1;
+    const status = (payment.status ?? "unknown").toUpperCase();
+    const paid = status === "CAPTURED" && currency === expectedCurrency && amountOk;
 
     return {
       paid,
-      transactionId: payload.bank_tran_id ?? payload.tran_id ?? null,
-      amount: payload.amount ? Number(payload.amount) : null,
-      currency: payload.currency ?? null,
-      status: status || "UNKNOWN",
-      method: payload.card_type ?? payload.card_issuer ?? null,
-      raw: payload,
+      transactionId: payment.id ?? paymentId,
+      amount: fromMinorUnits(amountMinor),
+      currency: currency || null,
+      status,
+      method: describeMethod(payment),
+      raw: payment,
     };
+  }
+
+  private async fetchPayment(paymentId: string): Promise<RazorpayPayment | null> {
+    const response = await this.call(`/payments/${encodeURIComponent(paymentId)}`);
+    if (!response.ok) return null;
+    return (await response.json().catch(() => null)) as RazorpayPayment | null;
+  }
+
+  private async capture(payment: RazorpayPayment): Promise<RazorpayPayment | null> {
+    if (!payment.id || !payment.amount) return null;
+    const response = await this.call(`/payments/${encodeURIComponent(payment.id)}/capture`, {
+      method: "POST",
+      body: JSON.stringify({ amount: payment.amount, currency: payment.currency ?? CURRENCY }),
+    });
+    if (!response.ok) {
+      console.error("[payments] capture failed", response.status);
+      return null;
+    }
+    return (await response.json().catch(() => null)) as RazorpayPayment | null;
   }
 }
 
-let cachedGateway: PaymentGateway | null = null;
+let cachedGateway: RazorpayGateway | null = null;
 
-export function getPaymentGateway(): PaymentGateway {
-  if (!cachedGateway) cachedGateway = new SslcommerzGateway();
+export function getPaymentGateway(): RazorpayGateway {
+  if (!cachedGateway) cachedGateway = new RazorpayGateway();
   return cachedGateway;
 }
 
+/** True only when checkout may actually charge: flag + keys + matching mode. */
 export function paymentGatewayConfigured(): boolean {
   return getPaymentGateway().isConfigured();
 }
@@ -179,4 +341,29 @@ export function paymentGatewayConfigured(): boolean {
 /** Human readable gateway name for the admin settings screen. */
 export function getGatewayLabel(): string {
   return getPaymentGateway().label;
+}
+
+/** "test" until an operator explicitly sets PAYMENT_MODE=live. */
+export function getGatewayMode(): PaymentMode {
+  return getPaymentGateway().mode();
+}
+
+/** Safe, secret-free status for the admin screen and the health endpoint. */
+export function paymentGatewayStatus(): {
+  provider: string;
+  label: string;
+  enabled: boolean;
+  mode: PaymentMode;
+  blockers: string[];
+  warnings: string[];
+} {
+  const gateway = getPaymentGateway();
+  return {
+    provider: gateway.id,
+    label: gateway.label,
+    enabled: gateway.isConfigured(),
+    mode: gateway.mode(),
+    blockers: gateway.blockers(),
+    warnings: gateway.warnings(),
+  };
 }
