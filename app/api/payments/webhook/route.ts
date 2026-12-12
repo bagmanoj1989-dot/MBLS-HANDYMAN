@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getPaymentGateway, paymentGatewayConfigured } from "@/lib/payments/gateway";
-import { recordVerifiedPayment, verifyWebhookSignature } from "@/app/actions/payment";
+import { recordVerifiedPayment } from "@/app/actions/payment";
+import { verifyWebhookSignature } from "@/lib/payments/verify";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { roundMoney } from "@/lib/money";
 

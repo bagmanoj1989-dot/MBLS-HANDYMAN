@@ -11,7 +11,6 @@ import { payoutReleaseSchema, refundSchema, type ActionResult } from "@/lib/vali
 import { writeAudit } from "@/lib/audit";
 import { getLocale } from "@/lib/i18n/server";
 import { translate } from "@/lib/i18n/dictionary";
-import { createHmac, timingSafeEqual } from "node:crypto";
 
 async function t(key: string) {
   const locale = await getLocale();
@@ -233,14 +232,4 @@ export async function releasePayoutAction(_prev: ActionResult | null, formData: 
   revalidatePath("/dashboard/admin/payments");
   revalidatePath("/dashboard/admin");
   return { ok: true, message: await t("admin.payoutReleased") };
-}
-
-/** Verifies an HMAC signature produced by the payment provider (webhook/IPN). */
-export function verifyWebhookSignature(rawBody: string, signature: string | null, secret: string): boolean {
-  if (!secret || !signature) return false;
-  const expected = createHmac("sha256", secret).update(rawBody).digest("hex");
-  const a = Buffer.from(expected, "utf8");
-  const b = Buffer.from(signature.trim().toLowerCase(), "utf8");
-  if (a.length !== b.length) return false;
-  return timingSafeEqual(a, b);
 }
