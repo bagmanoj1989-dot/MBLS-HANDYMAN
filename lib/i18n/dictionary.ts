@@ -1,3 +1,5 @@
+import { extraBn, extraEn } from "./extra";
+
 export type Locale = "en" | "bn";
 
 export const LOCALE_COOKIE = "mbls_locale";
@@ -729,7 +731,11 @@ const bn: Dict = {
   "errors.rateLimited": "অনেক বেশি অনুরোধ। একটু অপেক্ষা করুন।",
 };
 
-export const dictionaries: Record<Locale, Dict> = { en, bn };
+/* Dashboard/auth copy lives in ./extra.ts; core strings above take precedence. */
+export const dictionaries: Record<Locale, Dict> = {
+  en: { ...extraEn, ...en },
+  bn: { ...extraBn, ...bn },
+};
 
 export function isLocale(value: unknown): value is Locale {
   return value === "en" || value === "bn";
