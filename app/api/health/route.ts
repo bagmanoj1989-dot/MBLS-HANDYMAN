@@ -11,6 +11,7 @@ import {
   supabaseUrl,
 } from "@/lib/supabase/config";
 import { appUrlFromRequest, configuredAppUrl } from "@/lib/config/app-url";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { PAYMENT_ENV_NAMES, envPresence } from "@/lib/config/env";
 import { getGatewayLabel, paymentGatewayConfigured } from "@/lib/payments/gateway";
 
@@ -175,33 +176,29 @@ export async function GET(request: Request) {
     };
   }
 
-  // 3. Service-role key validity, using the same header policy as the admin
-  //    client: opaque secret keys travel as `apikey` only, JWT keys as Bearer.
+  // 3. Service-role validity, probed through the same admin client the
+  //    privileged actions use, so the report cannot drift from real behaviour.
   if (hasServiceRole()) {
-    const serviceKey = supabaseServiceRoleKey();
-    try {
-      const headers: Record<string, string> = { apikey: serviceKey };
-      if (serviceRoleKeyIsJwt()) headers.authorization = `Bearer ${serviceKey}`;
-      const response = await fetch(`${url}/rest/v1/profiles?select=id&limit=1`, {
-        headers,
-        cache: "no-store",
-      });
-      body.service_role.http_status = response.status;
-      if (response.ok) {
-        body.service_role.valid = true;
-        body.service_role.can_read_profiles = true;
-      } else {
-        const detail = sanitize(await response.text(), secrets());
+    const admin = createSupabaseAdminClient();
+    if (!admin) {
+      body.service_role.error = { code: "not_configured", message: "Admin client unavailable" };
+    } else {
+      try {
+        const { error } = await admin
+          .from("profiles")
+          .select("id", { count: "exact", head: true });
+        if (error) {
+          body.service_role.error = probeError(error, secrets());
+        } else {
+          body.service_role.valid = true;
+          body.service_role.can_read_profiles = true;
+        }
+      } catch (error) {
         body.service_role.error = {
-          code: `http_${response.status}`,
-          message: detail || "Service role key was rejected by Supabase",
+          code: "fetch_failed",
+          message: sanitize(error instanceof Error ? error.message : String(error), secrets()),
         };
       }
-    } catch (error) {
-      body.service_role.error = {
-        code: "fetch_failed",
-        message: sanitize(error instanceof Error ? error.message : String(error), secrets()),
-      };
     }
   }
 
