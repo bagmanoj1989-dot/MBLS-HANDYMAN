@@ -14,30 +14,7 @@
  */
 
 import { readEnv } from "@/lib/config/env";
-
-/**
- * Normalise a pasted project URL.
- *
- * Supabase hands out several strings that look similar (the project URL, the
- * REST endpoint, the dashboard URL) and a bare host is easy to paste without a
- * scheme. These are unambiguous, so they are repaired here rather than being
- * rejected: the app then works with the value the operator actually has.
- */
-function normalizeProjectUrl(raw: string): string {
-  let value = raw.trim().replace(/^["'`]+|["'`]+$/g, "").trim();
-  if (!value) return "";
-
-  // Drop a copied REST/auth/storage endpoint suffix, keeping the origin.
-  value = value.replace(/\/+$/, "").replace(/\/(rest|auth|storage|realtime)\/v1$/i, "");
-  value = value.replace(/\/+$/, "");
-
-  // A bare host such as `projectref.supabase.co` — Supabase is always https.
-  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value) && /^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(:\d+)?$/i.test(value)) {
-    value = `https://${value}`;
-  }
-
-  return value;
-}
+import { isValidHttpUrl, normalizeProjectUrl } from "@/lib/config/url";
 
 /** Project URL, normalised and without a trailing slash. */
 export function supabaseUrl(): string {
@@ -61,15 +38,7 @@ export function supabaseServiceRoleKey(): string {
  * must be rejected here instead of at client construction time — a bad setting
  * should degrade MBLS into setup mode, never crash a page.
  */
-export function isValidSupabaseUrl(value: string): boolean {
-  if (!value) return false;
-  try {
-    const parsed = new URL(value);
-    return (parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.hostname.length > 0;
-  } catch {
-    return false;
-  }
-}
+export const isValidSupabaseUrl = isValidHttpUrl;
 
 /** Public (browser-safe) Supabase configuration is present and usable. */
 export function hasSupabaseEnv(): boolean {
