@@ -14,7 +14,7 @@
  */
 
 import { readEnv } from "@/lib/config/env";
-import { isValidHttpUrl, normalizeProjectUrl } from "@/lib/config/url";
+import { describeUrlShape, isValidHttpUrl, normalizeProjectUrl, type UrlShape } from "@/lib/config/url";
 
 /** Project URL, normalised and without a trailing slash. */
 export function supabaseUrl(): string {
@@ -59,6 +59,7 @@ export function supabaseConfigDiagnostics(): {
   url_valid: boolean;
   anon_key_present: boolean;
   service_role_key_present: boolean;
+  url_shape: UrlShape;
 } {
   const url = supabaseUrl();
   return {
@@ -66,6 +67,8 @@ export function supabaseConfigDiagnostics(): {
     url_valid: isValidSupabaseUrl(url),
     anon_key_present: supabaseAnonKey().length > 0,
     service_role_key_present: supabaseServiceRoleKey().length > 0,
+    // Shape only — never the value, which may hold a credential if mis-pasted.
+    url_shape: describeUrlShape(readEnv("NEXT_PUBLIC_SUPABASE_URL")),
   };
 }
 
