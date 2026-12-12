@@ -15,9 +15,33 @@
 
 import { readEnv } from "@/lib/config/env";
 
-/** Project URL, without a trailing slash. */
+/**
+ * Normalise a pasted project URL.
+ *
+ * Supabase hands out several strings that look similar (the project URL, the
+ * REST endpoint, the dashboard URL) and a bare host is easy to paste without a
+ * scheme. These are unambiguous, so they are repaired here rather than being
+ * rejected: the app then works with the value the operator actually has.
+ */
+function normalizeProjectUrl(raw: string): string {
+  let value = raw.trim().replace(/^["'`]+|["'`]+$/g, "").trim();
+  if (!value) return "";
+
+  // Drop a copied REST/auth/storage endpoint suffix, keeping the origin.
+  value = value.replace(/\/+$/, "").replace(/\/(rest|auth|storage|realtime)\/v1$/i, "");
+  value = value.replace(/\/+$/, "");
+
+  // A bare host such as `projectref.supabase.co` — Supabase is always https.
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value) && /^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(:\d+)?$/i.test(value)) {
+    value = `https://${value}`;
+  }
+
+  return value;
+}
+
+/** Project URL, normalised and without a trailing slash. */
 export function supabaseUrl(): string {
-  return readEnv("NEXT_PUBLIC_SUPABASE_URL").replace(/\/+$/, "");
+  return normalizeProjectUrl(readEnv("NEXT_PUBLIC_SUPABASE_URL"));
 }
 
 /** Public anon key — safe for the browser, access is enforced by RLS. */
