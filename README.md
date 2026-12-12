@@ -93,18 +93,26 @@ npm run dev                    # http://localhost:3000
    New sign-ups always default to `customer`/`worker` — there is no admin self-registration.
 
 ### Environment variables
-See [`.env.example`](./.env.example). Required for a working app:
+See [`.env.example`](./.env.example). **Only three variables are required** — the app deploys and runs without a payment provider:
 
 | Variable | Purpose |
 |---|---|
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public anon key (RLS enforced) |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-only: audit logs, payout release, admin reads |
-| `NEXT_PUBLIC_APP_URL` | Canonical URL for metadata and payment callbacks |
-| `PAYMENT_GATEWAY` | `sslcommerz` (omit to disable online payment) |
-| `SSLCOMMERZ_STORE_ID` / `SSLCOMMERZ_STORE_PASSWORD` | Gateway credentials |
-| `SSLCOMMERZ_SANDBOX` | `true` for sandbox, `false` for live |
-| `PAYMENT_WEBHOOK_SECRET` | HMAC secret for webhook signature checks |
+
+Optional — absent values disable a feature, never the deployment:
+
+| Variable | Purpose |
+|---|---|
+| `NEXT_PUBLIC_APP_URL` | Optional canonical URL. When unset, the app uses the public URL the platform forwards for each request (`x-forwarded-host`/`x-forwarded-proto`), so no domain has to be invented. Set it only to force one (e.g. a custom domain). |
+| `PAYMENT_GATEWAY` | `sslcommerz`. Leave unset to keep online payment disabled. |
+| `SSLCOMMERZ_STORE_ID` / `SSLCOMMERZ_STORE_PASSWORD` | Real gateway credentials. Until both exist, checkout shows "payment not configured" and bookings stay payable offline. |
+| `SSLCOMMERZ_SANDBOX` | `true` (default, sandbox endpoints) or `false` for live. Live is only used when explicitly set to `false`. |
+| `PAYMENT_WEBHOOK_SECRET` | Optional HMAC secret for signed webhook checks and callback URLs. |
+
+Never commit credentials. Add them in **Settings → Environment variables** (or `.env.local` locally).
+`GET /api/health` reports which names are present (booleans only) plus database, service-role and auth-provider status.
 
 ---
 
