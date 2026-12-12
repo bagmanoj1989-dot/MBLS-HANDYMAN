@@ -128,6 +128,8 @@ export function fieldErrors(error: z.ZodError): FieldErrors {
 
 export type ActionResult = {
   ok: boolean;
+  /** Human readable error (present when ok === false). */
+  error?: string;
   message?: string;
   errors?: FieldErrors;
   data?: Record<string, unknown>;

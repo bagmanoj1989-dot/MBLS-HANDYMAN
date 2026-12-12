@@ -1,7 +1,8 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { LOCALE_COOKIE, isLocale } from "@/lib/i18n/dictionary";
 
 export async function setLocaleAction(formData: FormData) {
@@ -13,7 +14,7 @@ export async function setLocaleAction(formData: FormData) {
     path: "/",
     maxAge: 60 * 60 * 24 * 365,
     sameSite: "lax",
-    httpOnly: false,
   });
+
   revalidatePath("/", "layout");
 }

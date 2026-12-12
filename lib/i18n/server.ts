@@ -16,7 +16,7 @@ export async function getTranslator(): Promise<{ locale: Locale; t: Translator }
   return { locale, t: (key, vars) => translate(locale, key, vars) };
 }
 
-export function translatorFor(locale: Locale): Translator {
+export function getTranslator(locale: Locale): Translator {
   return (key, vars) => translate(locale, key, vars);
 }
 
