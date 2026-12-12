@@ -12,7 +12,7 @@ commission, payments and refunds. Bengali + English, installable PWA.
 | Database | Supabase PostgreSQL with Row Level Security |
 | Auth | Supabase Auth — mobile OTP (SMS) + email/password |
 | Storage | Supabase Storage (`avatars`, `documents` buckets) |
-| Payments | SSLCommerz hosted checkout (server-side init + validation) |
+| Payments | Razorpay hosted checkout — India (INR), server-side order creation + signature verification |
 | Hosting | Any Node host / Docker (Alpine), `PORT` aware |
 
 ---
@@ -58,7 +58,7 @@ commission, payments and refunds. Bengali + English, installable PWA.
 4. Commission is snapshotted on the booking (`commission_percent`, `commission_amount`,
    `worker_payout`) at payment time; the worker payout is released only when the job is
    `completed` **and** the payment is `paid`.
-5. Secrets (`SSLCOMMERZ_STORE_PASSWORD`, `PAYMENT_WEBHOOK_SECRET`, service-role key) are used
+5. Secrets (`RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, service-role key) are used
    only in server code — never bundled into the client.
 
 > Online payment stays **disabled** until real gateway credentials are configured. With no
@@ -112,10 +112,12 @@ Optional — absent values disable a feature, never the deployment:
 | Variable | Purpose |
 |---|---|
 | `NEXT_PUBLIC_APP_URL` | Optional canonical URL. When unset, the app uses the public URL the platform forwards for each request (`x-forwarded-host`/`x-forwarded-proto`), so no domain has to be invented. Set it only to force one (e.g. a custom domain). |
-| `PAYMENT_GATEWAY` | `sslcommerz`. Leave unset to keep online payment disabled. |
-| `SSLCOMMERZ_STORE_ID` / `SSLCOMMERZ_STORE_PASSWORD` | Real gateway credentials. Until both exist, checkout shows "payment not configured" and bookings stay payable offline. |
-| `SSLCOMMERZ_SANDBOX` | `true` (default, sandbox endpoints) or `false` for live. Live is only used when explicitly set to `false`. |
-| `PAYMENT_WEBHOOK_SECRET` | Optional HMAC secret for signed webhook checks and callback URLs. |
+| `PAYMENT_ENABLED` | `true` turns online payment on. Anything else (including unset) keeps checkout disabled — the safe default. |
+| `PAYMENT_GATEWAY` | `razorpay` (the only supported provider). Unset or a different value keeps checkout disabled. |
+| `PAYMENT_MODE` | `test` (default) or `live`. A key id whose prefix disagrees with this value disables checkout instead of charging. |
+| `RAZORPAY_KEY_ID` | Public key id from Razorpay Dashboard → Settings → API Keys (`rzp_test_…` in test mode). |
+| `RAZORPAY_KEY_SECRET` | Server-only key secret. Never sent to the browser; used to create orders, capture and verify signatures. |
+| `RAZORPAY_WEBHOOK_SECRET` | Optional. Verifies `x-razorpay-signature` on `/api/payments/webhook`. Missing it is reported as a warning, not a blocker. |
 
 Never commit credentials. Add them in **Settings → Environment variables** (or `.env.local` locally).
 `GET /api/health` reports which names are present (booleans only) plus database, service-role and auth-provider status.
@@ -192,8 +194,8 @@ app/
 components/                UI kit, site chrome, role-specific forms and buttons
 lib/
   supabase/                browser, server and service-role clients
-  payments/gateway.ts      SSLCommerz init + validation (server only)
-  payments/verify.ts       webhook HMAC verification
+  payments/gateway.ts      Razorpay order creation + verification (server only)
+  payments/verify.ts       webhook + checkout signature verification
   money.ts, booking.ts     pure business rules (unit tested)
   queries.ts, auth.ts, audit.ts, validation.ts, i18n/
 supabase/migrations/       schema, RLS, functions, seed data
