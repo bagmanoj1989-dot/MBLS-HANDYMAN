@@ -21,6 +21,7 @@
  */
 
 import { readEnv } from "@/lib/config/env";
+import { keyMatchesProject, keyShape, type KeyShape } from "@/lib/config/keys";
 import { describeUrlShape, isValidHttpUrl, normalizeProjectUrl, type UrlShape } from "@/lib/config/url";
 
 /** Accepted names for the project URL, in priority order. */
@@ -49,13 +50,24 @@ function firstUsableUrl(names: readonly EnvName[]): { url: string; source: EnvNa
   return { url: "", source: null };
 }
 
-/** First non-empty key. */
-function firstKey(names: readonly EnvName[]): { key: string; source: EnvName | null } {
+/**
+ * First key that structurally belongs to the resolved project.
+ *
+ * A key from another project is rejected with 401 by Supabase, so when two
+ * names are available the one whose `ref` claim matches the URL is preferred;
+ * a structurally wrong value never wins over a correct one.
+ */
+function firstKey(names: readonly EnvName[], url: string): { key: string; source: EnvName | null } {
+  let fallback: { key: string; source: EnvName | null } = { key: "", source: null };
+
   for (const name of names) {
     const value = readEnv(name);
-    if (value) return { key: value, source: name };
+    if (!value) continue;
+    if (!fallback.key) fallback = { key: value, source: name };
+    if (keyMatchesProject(value, url)) return { key: value, source: name };
   }
-  return { key: "", source: null };
+
+  return fallback;
 }
 
 /** Project URL, normalised and without a trailing slash. */
@@ -65,7 +77,7 @@ export function supabaseUrl(): string {
 
 /** Public anon key — safe for the browser, access is enforced by RLS. */
 export function supabaseAnonKey(): string {
-  return firstKey(SUPABASE_ANON_KEY_ENV_NAMES).key;
+  return firstKey(SUPABASE_ANON_KEY_ENV_NAMES, supabaseUrl()).key;
 }
 
 /** Service-role key — server only, never serialised into a response. */
