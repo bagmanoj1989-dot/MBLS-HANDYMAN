@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { resolveAppUrl } from "@/lib/config/app-url";
 import { dashboardPathFor } from "@/lib/auth";
 import { getLocale } from "@/lib/i18n/server";
 import { translate } from "@/lib/i18n/dictionary";
@@ -84,13 +85,14 @@ export async function signUpEmailAction(
   if (!passwordResult.success) return { ok: false, error: passwordResult.error.issues[0]?.message ?? t("errors.validation") };
   if (fullName.length < 2) return { ok: false, error: t("auth.fullName") };
 
-  const baseUrl = (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/$/, "");
+  // Absolute redirect target: configured URL, else this deployment's public host.
+  const baseUrl = await resolveAppUrl();
   const { data, error } = await supabase.auth.signUp({
     email: emailResult.data,
     password: passwordResult.data,
     options: {
       data: { full_name: fullName, role },
-      ...(baseUrl ? { emailRedirectTo: `${baseUrl}/auth/callback?next=${encodeURIComponent(DEFAULT_NEXT)}` } : {}),
+      emailRedirectTo: `${baseUrl}/auth/callback?next=${encodeURIComponent(DEFAULT_NEXT)}`,
     },
   });
   if (error) return { ok: false, error: error.message };

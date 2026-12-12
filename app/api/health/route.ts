@@ -2,14 +2,15 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
 import {
-  APP_URL,
   SUPABASE_ANON_KEY,
   SUPABASE_SERVICE_ROLE_KEY,
   SUPABASE_URL,
   hasServiceRole,
   hasSupabaseEnv,
 } from "@/lib/supabase/config";
-import { paymentGatewayConfigured } from "@/lib/payments/gateway";
+import { appUrlFromRequest, configuredAppUrl } from "@/lib/config/app-url";
+import { PAYMENT_ENV_NAMES, envPresence } from "@/lib/config/env";
+import { getGatewayLabel, paymentGatewayConfigured } from "@/lib/payments/gateway";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -20,6 +21,9 @@ export const revalidate = 0;
  * Reports only booleans, counts and provider error codes — never a key, token,
  * connection string or user record. Safe to expose publicly and safe to call
  * while the project is still unconfigured.
+ *
+ * A missing payment gateway is NOT a failure: online payment is an optional
+ * feature and stays disabled until genuine credentials exist.
  */
 
 type ProbeError = { code: string; message: string } | null;
@@ -42,18 +46,32 @@ function probeError(error: { code?: string; message?: string } | null, secrets: 
 
 const secrets = () => [SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY];
 
-export async function GET() {
+export async function GET(request: Request) {
+  const presence = envPresence();
+  const configuredUrl = configuredAppUrl();
+  const resolvedUrl = appUrlFromRequest(request);
+  const paymentMissing = PAYMENT_ENV_NAMES.filter((name) => !presence[name]);
+
   const env = {
-    NEXT_PUBLIC_SUPABASE_URL: Boolean(SUPABASE_URL),
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: Boolean(SUPABASE_ANON_KEY),
-    SUPABASE_SERVICE_ROLE_KEY: Boolean(SUPABASE_SERVICE_ROLE_KEY),
-    NEXT_PUBLIC_APP_URL: Boolean(APP_URL),
-    payment_gateway: paymentGatewayConfigured(),
+    NEXT_PUBLIC_SUPABASE_URL: presence.NEXT_PUBLIC_SUPABASE_URL,
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: presence.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    SUPABASE_SERVICE_ROLE_KEY: presence.SUPABASE_SERVICE_ROLE_KEY,
   };
 
   const body = {
     service: "MBLS",
     env,
+    app_url: {
+      resolved: resolvedUrl,
+      source: configuredUrl ? "env" : "request",
+    },
+    payments: {
+      provider: getGatewayLabel(),
+      enabled: paymentGatewayConfigured(),
+      // Missing names disable checkout only; the rest of MBLS keeps working.
+      missing: paymentMissing,
+      online_payments: paymentGatewayConfigured() ? "enabled" : "disabled",
+    },
     database: {
       configured: hasSupabaseEnv(),
       reachable: false,

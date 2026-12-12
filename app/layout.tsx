@@ -9,8 +9,9 @@ import { getCurrentUser } from "@/lib/auth";
 import { getLocale } from "@/lib/i18n/server";
 import { translate } from "@/lib/i18n/dictionary";
 import { hasSupabaseEnv } from "@/lib/supabase/config";
+import { resolveAppUrl } from "@/lib/config/app-url";
 
-export const metadata: Metadata = {
+const baseMetadata: Metadata = {
   title: {
     default: "MBLS — Multi Business Local Services",
     template: "%s · MBLS",
@@ -19,7 +20,6 @@ export const metadata: Metadata = {
     "MBLS (Multi Business Local Services) connects you with verified local handymen — plumbing, electrical, cleaning, AC repair, painting and more. Book online, pay securely, track every job.",
   applicationName: "MBLS",
   manifest: "/manifest.webmanifest",
-  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"),
   icons: { icon: "/icon.svg", apple: "/icon.svg" },
   appleWebApp: { capable: true, title: "MBLS", statusBarStyle: "default" },
   formatDetection: { telephone: false },
@@ -37,6 +37,15 @@ export const viewport: Viewport = {
   themeColor: "#047561",
   viewportFit: "cover",
 };
+
+/**
+ * Absolute URLs come from the deployment itself: an explicit NEXT_PUBLIC_APP_URL
+ * when set, otherwise the public host the platform forwards for this request.
+ */
+export async function generateMetadata(): Promise<Metadata> {
+  const base = await resolveAppUrl();
+  return { ...baseMetadata, metadataBase: new URL(base) };
+}
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const [locale, user] = await Promise.all([getLocale(), getCurrentUser()]);
