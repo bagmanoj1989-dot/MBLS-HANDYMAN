@@ -117,9 +117,12 @@ export function supabaseConfigDiagnostics(): {
   service_role_key_present: boolean;
   url_shape: UrlShape;
   fallback_url_shape: UrlShape;
+  anon_key_shape: KeyShape;
+  service_role_key_shape: KeyShape;
 } {
   const url = firstUsableUrl(SUPABASE_URL_ENV_NAMES);
-  const anon = firstKey(SUPABASE_ANON_KEY_ENV_NAMES);
+  const anon = firstKey(SUPABASE_ANON_KEY_ENV_NAMES, url.url);
+  const serviceRole = supabaseServiceRoleKey();
 
   return {
     url_present: SUPABASE_URL_ENV_NAMES.some((name) => readEnv(name).length > 0),
@@ -132,6 +135,9 @@ export function supabaseConfigDiagnostics(): {
     // Shape only — never the value, which may hold a credential if mis-pasted.
     url_shape: describeUrlShape(readEnv("NEXT_PUBLIC_SUPABASE_URL")),
     fallback_url_shape: describeUrlShape(readEnv("SUPABASE_URL")),
+    // Explains a 401 without revealing the key: role claim, project match, expiry.
+    anon_key_shape: keyShape(anon.key, url.url),
+    service_role_key_shape: keyShape(serviceRole, url.url),
   };
 }
 
