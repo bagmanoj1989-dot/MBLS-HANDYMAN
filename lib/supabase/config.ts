@@ -30,14 +30,50 @@ export function supabaseServiceRoleKey(): string {
   return readEnv("SUPABASE_SERVICE_ROLE_KEY");
 }
 
-/** Public (browser-safe) Supabase configuration is present. */
-export function hasSupabaseEnv(): boolean {
-  return Boolean(supabaseUrl() && supabaseAnonKey());
+/**
+ * A usable project URL. Guards against the common misconfiguration of a value
+ * that exists but is not an http(s) URL (a database connection string, a bare
+ * hostname, or a pasted placeholder). supabase-js throws on such a value, so it
+ * must be rejected here instead of at client construction time — a bad setting
+ * should degrade MBLS into setup mode, never crash a page.
+ */
+export function isValidSupabaseUrl(value: string): boolean {
+  if (!value) return false;
+  try {
+    const parsed = new URL(value);
+    return (parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.hostname.length > 0;
+  } catch {
+    return false;
+  }
 }
 
-/** Server-only privileged configuration is present. */
+/** Public (browser-safe) Supabase configuration is present and usable. */
+export function hasSupabaseEnv(): boolean {
+  return isValidSupabaseUrl(supabaseUrl()) && supabaseAnonKey().length > 0;
+}
+
+/** Server-only privileged configuration is present and usable. */
 export function hasServiceRole(): boolean {
-  return Boolean(supabaseUrl() && supabaseServiceRoleKey());
+  return isValidSupabaseUrl(supabaseUrl()) && supabaseServiceRoleKey().length > 0;
+}
+
+/**
+ * Boolean-only configuration report for /setup and /api/health.
+ * Never includes a value, so it is safe to expose.
+ */
+export function supabaseConfigDiagnostics(): {
+  url_present: boolean;
+  url_valid: boolean;
+  anon_key_present: boolean;
+  service_role_key_present: boolean;
+} {
+  const url = supabaseUrl();
+  return {
+    url_present: url.length > 0,
+    url_valid: isValidSupabaseUrl(url),
+    anon_key_present: supabaseAnonKey().length > 0,
+    service_role_key_present: supabaseServiceRoleKey().length > 0,
+  };
 }
 
 export type PublicSupabaseConfig = { url: string; anonKey: string };
