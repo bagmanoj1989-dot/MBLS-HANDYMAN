@@ -1,9 +1,10 @@
 /**
- * Money helpers. Every monetary value in MBLS is stored as BDT with 2 decimals.
+ * Money helpers. Every monetary value in MBLS is stored in INR with 2 decimals.
  * These functions are pure so they can be unit tested without a database.
  */
 
-export const CURRENCY = "BDT";
+export const CURRENCY = "INR";
+export const CURRENCY_SYMBOL = "₹";
 export const DEFAULT_COMMISSION_PERCENT = 15;
 export const MIN_COMMISSION_PERCENT = 0;
 export const MAX_COMMISSION_PERCENT = 50;
@@ -14,14 +15,22 @@ export function roundMoney(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
-/** Convert a taka amount to integer poisha (the smallest unit). */
-export function toPoisha(value: number): number {
+/**
+ * Convert a rupee amount to integer paise (the smallest unit).
+ * Razorpay requires amounts in paise.
+ */
+export function toMinorUnits(value: number): number {
   return Math.round(roundMoney(value) * 100);
 }
 
-export function fromPoisha(poisha: number): number {
-  return roundMoney(poisha / 100);
+export function fromMinorUnits(minor: number): number {
+  return roundMoney(minor / 100);
 }
+
+/** @deprecated legacy name kept for existing imports; paise == minor units. */
+export const toPoisha = toMinorUnits;
+/** @deprecated legacy name kept for existing imports; paise == minor units. */
+export const fromPoisha = fromMinorUnits;
 
 export function clampCommissionPercent(percent: number): number {
   if (!Number.isFinite(percent)) return DEFAULT_COMMISSION_PERCENT;
@@ -49,7 +58,7 @@ export type MoneySplit = {
 export function computeCommission(amount: number, commissionPercent: number): MoneySplit {
   const total = roundMoney(Math.max(0, amount));
   const percent = clampCommissionPercent(commissionPercent);
-  const commission = roundMoney((toPoisha(total) * percent) / 100 / 100);
+  const commission = roundMoney((toMinorUnits(total) * percent) / 100 / 100);
   const payout = roundMoney(total - commission);
   return {
     amount: total,
@@ -63,8 +72,8 @@ export function computeCommission(amount: number, commissionPercent: number): Mo
 }
 
 /** Guard against a payment amount that does not match the booking. */
-export function amountsMatch(expected: number, received: number, tolerancePoisha = 1): boolean {
-  return Math.abs(toPoisha(expected) - toPoisha(received)) <= tolerancePoisha;
+export function amountsMatch(expected: number, received: number, toleranceMinor = 1): boolean {
+  return Math.abs(toMinorUnits(expected) - toMinorUnits(received)) <= toleranceMinor;
 }
 
 const BN_DIGITS = ["০", "১", "২", "৩", "৪", "৫", "৬", "৭", "৮", "৯"];
@@ -83,13 +92,13 @@ export function formatMoney(amount: number, locale: "en" | "bn" = "en"): string 
   const [intPart, decPart] = Math.abs(value).toFixed(2).split(".");
   const grouped = groupThousands(intPart, ",");
   if (locale === "bn") {
-    const text = `৳${toBengaliDigits(grouped)}.${toBengaliDigits(decPart)}`;
+    const text = `${CURRENCY_SYMBOL}${toBengaliDigits(grouped)}.${toBengaliDigits(decPart)}`;
     return negative ? `-${text}` : text;
   }
-  return `${negative ? "-" : ""}৳${grouped}.${decPart}`;
+  return `${negative ? "-" : ""}${CURRENCY_SYMBOL}${grouped}.${decPart}`;
 }
 
-/** Compact form for dashboards: ৳12.5K */
+/** Compact form for dashboards: ₹12.5K */
 export function formatMoneyCompact(amount: number, locale: "en" | "bn" = "en"): string {
   const value = roundMoney(amount);
   const abs = Math.abs(value);
