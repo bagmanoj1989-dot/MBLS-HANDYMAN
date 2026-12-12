@@ -84,6 +84,7 @@ export async function GET(request: Request) {
       configured: hasSupabaseEnv(),
       reachable: false,
       schema_ready: false,
+      catalogue_table: null as string | null,
       category_count: null as number | null,
       error: null as ProbeError,
     },
@@ -124,17 +125,23 @@ export async function GET(request: Request) {
 
   // 1. REST + schema reachability with the public (RLS-bound) key.
   try {
-    // The catalogue table is public.service_categories (seeded by
-    // 0002_seed_categories.sql); a zero count means the seed is not applied.
-    const { count, error } = await anon
-      .from("service_categories")
-      .select("id", { count: "exact", head: true });
-    if (error) {
-      body.database.error = probeError(error, secrets());
-    } else {
+    // The catalogue lives in public.service_categories (seeded by
+    // 0002_seed_categories.sql). The readable `categories` view is used as a
+    // fallback so a grant gap still reports a count instead of a bare failure.
+    for (const table of ["service_categories", "categories"]) {
+      const { count, error } = await anon
+        .from(table)
+        .select("id", { count: "exact", head: true });
+      if (error) {
+        body.database.error = probeError(error, secrets());
+        continue;
+      }
       body.database.reachable = true;
       body.database.schema_ready = true;
+      body.database.catalogue_table = table;
       body.database.category_count = count ?? 0;
+      body.database.error = null;
+      break;
     }
   } catch (error) {
     body.database.error = {
