@@ -77,7 +77,7 @@ npm run dev                    # http://localhost:3000
 
 ### Supabase
 1. Create a project at [supabase.com](https://supabase.com).
-2. **SQL Editor** → run the three migrations in exactly this order:
+2. **SQL Editor** → run the four migrations in exactly this order:
    - `supabase/migrations/0001_schema.sql` — tables, enums, triggers, RLS policies,
      authorisation helpers, `worker_directory` view, storage buckets, default
      `platform_settings`, `release_payout` function (revoked from clients)
@@ -87,6 +87,9 @@ npm run dev                    # http://localhost:3000
      the app expects; idempotent and touches no rows
    - Then re-run `revoke all on function public.release_payout(uuid, uuid) from public,
      anon, authenticated;` because 0003's `grant execute on all functions` re-opens it
+   - `supabase/migrations/0004_razorpay_inr.sql` — settles in INR (new default plus a
+     relabel of existing rows), adds `payments.gateway_mode` (test/live) and a
+     `provider_ref` index for the Razorpay callback/webhook; idempotent, deletes nothing
    - Verify: `select count(*) from public.service_categories;` → expect `10`
 3. **Authentication → Providers**: enable *Email* and *Phone* (SMS provider, e.g. Twilio).
 4. **Authentication → URL Configuration**: Site URL = your app URL, redirect allow-list
