@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { statusTone } from "@/lib/booking";
+import { translate, type Locale } from "@/lib/i18n/dictionary";
+import { formatMoney } from "@/lib/money";
 
 const TONE_CLASS: Record<string, string> = {
   neutral: "badge-neutral",
@@ -39,6 +41,116 @@ export function Card({
     <Tag className={`rounded-2xl border border-ink-200 bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ${className}`}>
       {children}
     </Tag>
+  );
+}
+
+export function PageHeader({
+  title,
+  description,
+  subtitle,
+  action,
+}: {
+  title: string;
+  description?: string;
+  subtitle?: string;
+  action?: ReactNode;
+}) {
+  const caption = description ?? subtitle;
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight text-ink-900 sm:text-3xl">{title}</h1>
+        {caption ? <p className="mt-1 text-sm text-ink-500">{caption}</p> : null}
+      </div>
+      {action ? <div className="flex flex-wrap items-center gap-2">{action}</div> : null}
+    </div>
+  );
+}
+
+export function CategoryCard({
+  href,
+  icon,
+  title,
+  meta,
+  price,
+}: {
+  href: string;
+  icon?: string | null;
+  title: string;
+  meta?: string;
+  price?: string;
+}) {
+  return (
+    <Link
+      href={href}
+      className="group rounded-2xl border border-ink-200 bg-white p-4 transition hover:border-brand-300 hover:shadow-sm"
+    >
+      <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand-50 text-xl" aria-hidden="true">
+        {icon ?? "🛠️"}
+      </span>
+      <p className="mt-3 truncate font-semibold text-ink-900 group-hover:text-brand-700">{title}</p>
+      {meta ? <p className="mt-0.5 text-xs text-ink-500">{meta}</p> : null}
+      {price ? <p className="mt-2 text-sm font-semibold text-brand-700">{price}</p> : null}
+    </Link>
+  );
+}
+
+/** Shape accepted by WorkerCard; compatible with the worker_directory query. */
+export type WorkerCardData = {
+  id: string;
+  full_name: string | null;
+  avatar_url?: string | null;
+  bio_en?: string | null;
+  bio_bn?: string | null;
+  city?: string | null;
+  area?: string | null;
+  rating_avg?: number;
+  rating_count?: number;
+  jobs_completed?: number;
+  hourly_rate?: number;
+  min_price?: number;
+  category_names?: string[];
+};
+
+export function WorkerCard({ worker, locale }: { worker: WorkerCardData; locale: Locale }) {
+  const name = worker.full_name?.trim() || translate(locale, "worker.unnamed");
+  const place = [worker.area, worker.city].filter(Boolean).join(", ");
+  const fromPrice = worker.min_price ?? worker.hourly_rate ?? 0;
+  const services = (worker.category_names ?? []).slice(0, 3);
+
+  return (
+    <Link
+      href={`/workers/${worker.id}`}
+      className="flex h-full flex-col rounded-2xl border border-ink-200 bg-white p-4 transition hover:border-brand-300 hover:shadow-sm"
+    >
+      <div className="flex items-start gap-3">
+        <span className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-full bg-brand-100 text-sm font-bold text-brand-700">
+          {name.slice(0, 1).toUpperCase()}
+        </span>
+        <div className="min-w-0">
+          <p className="truncate font-semibold text-ink-900">{name}</p>
+          <p className="truncate text-xs text-ink-500">{place || translate(locale, "common.notProvided")}</p>
+        </div>
+      </div>
+
+      <div className="mt-3">
+        <Stars rating={Number(worker.rating_avg ?? 0)} count={worker.rating_count ?? 0} />
+      </div>
+
+      {services.length > 0 ? (
+        <div className="mt-3 flex flex-wrap gap-1">
+          {services.map((service) => (
+            <span key={service} className="badge badge-neutral">
+              {service}
+            </span>
+          ))}
+        </div>
+      ) : null}
+
+      <p className="mt-auto pt-3 text-sm font-semibold text-brand-700">
+        {translate(locale, "common.from")} {formatMoney(fromPrice, locale)}
+      </p>
+    </Link>
   );
 }
 
@@ -117,11 +229,14 @@ export function Alert({
 export function EmptyState({
   title,
   description,
+  action,
   actionHref,
   actionLabel,
 }: {
   title: string;
   description?: string;
+  /** Arbitrary call to action, e.g. a Link or a button. */
+  action?: ReactNode;
   actionHref?: string;
   actionLabel?: string;
 }) {
@@ -129,7 +244,8 @@ export function EmptyState({
     <div className="rounded-2xl border border-dashed border-ink-300 bg-ink-50/60 p-8 text-center">
       <p className="font-semibold text-ink-800">{title}</p>
       {description ? <p className="mx-auto mt-1 max-w-md text-sm text-ink-500">{description}</p> : null}
-      {actionHref && actionLabel ? (
+      {action ? <div className="mt-4 flex justify-center">{action}</div> : null}
+      {!action && actionHref && actionLabel ? (
         <Link href={actionHref} className="btn btn-primary btn-sm mt-4">
           {actionLabel}
         </Link>

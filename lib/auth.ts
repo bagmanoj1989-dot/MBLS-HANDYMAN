@@ -29,6 +29,11 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
       phone: user.phone ?? null,
       email: user.email ?? null,
       locale: "en",
+      profile: {
+        full_name: user.user_metadata?.full_name ?? null,
+        phone: user.phone ?? null,
+        city: null,
+      },
     };
   }
 
@@ -39,6 +44,12 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
     phone: profile.phone,
     email: profile.email,
     locale: profile.preferred_language === "bn" ? "bn" : "en",
+    profile: {
+      full_name: profile.full_name ?? null,
+      phone: profile.phone ?? null,
+      // City is collected on the worker profile; customers fall back to the default.
+      city: null,
+    },
   };
 }
 

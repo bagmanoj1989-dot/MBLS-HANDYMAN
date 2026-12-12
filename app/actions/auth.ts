@@ -16,6 +16,12 @@ import type { UserRole } from "@/lib/types";
 
 const DEFAULT_NEXT = "/dashboard";
 
+/** Locale-aware translator for user facing action messages. */
+async function translator() {
+  const locale = await getLocale();
+  return (key: string, vars?: Record<string, string | number>) => translate(locale, key, vars);
+}
+
 function safeNext(value: FormDataEntryValue | null): string | null {
   const raw = typeof value === "string" ? value : "";
   if (!raw.startsWith("/") || raw.startsWith("//")) return null;
@@ -42,7 +48,7 @@ export async function signInEmailAction(
   _prev: ActionResult | null,
   formData: FormData,
 ): Promise<ActionResult> {
-  const { t } = { t: translate(await getLocale()) };
+  const t = await translator();
   const supabase = await createSupabaseServerClient();
   if (!supabase) return { ok: false, error: t("setup.notReady") };
 
@@ -65,7 +71,7 @@ export async function signUpEmailAction(
   _prev: ActionResult | null,
   formData: FormData,
 ): Promise<ActionResult> {
-  const t = translate(await getLocale());
+  const t = await translator();
   const supabase = await createSupabaseServerClient();
   if (!supabase) return { ok: false, error: t("setup.notReady") };
 
@@ -97,7 +103,7 @@ export async function signUpEmailAction(
 }
 
 export async function sendOtpAction(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
-  const t = translate(await getLocale());
+  const t = await translator();
   const supabase = await createSupabaseServerClient();
   if (!supabase) return { ok: false, error: t("setup.notReady") };
 
@@ -126,7 +132,7 @@ export async function sendOtpAction(_prev: ActionResult | null, formData: FormDa
 }
 
 export async function verifyOtpAction(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
-  const t = translate(await getLocale());
+  const t = await translator();
   const supabase = await createSupabaseServerClient();
   if (!supabase) return { ok: false, error: t("setup.notReady") };
 
