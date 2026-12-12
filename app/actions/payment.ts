@@ -75,7 +75,7 @@ export async function recordVerifiedPayment(input: {
     provider_ref: input.providerRef ?? null,
     transaction_id: input.transactionId,
     amount: roundMoney(input.amount),
-    currency: input.currency || "BDT",
+    currency: input.currency || "INR",
     status: "paid" as PaymentStatus,
     method: input.method ?? null,
     verified_at: new Date().toISOString(),
