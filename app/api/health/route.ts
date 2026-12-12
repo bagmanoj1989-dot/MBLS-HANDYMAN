@@ -2,11 +2,11 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
 import {
-  SUPABASE_ANON_KEY,
-  SUPABASE_SERVICE_ROLE_KEY,
-  SUPABASE_URL,
   hasServiceRole,
   hasSupabaseEnv,
+  supabaseAnonKey,
+  supabaseServiceRoleKey,
+  supabaseUrl,
 } from "@/lib/supabase/config";
 import { appUrlFromRequest, configuredAppUrl } from "@/lib/config/app-url";
 import { PAYMENT_ENV_NAMES, envPresence } from "@/lib/config/env";
@@ -44,7 +44,7 @@ function probeError(error: { code?: string; message?: string } | null, secrets: 
   };
 }
 
-const secrets = () => [SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY];
+const secrets = () => [supabaseAnonKey(), supabaseServiceRoleKey()];
 
 export async function GET(request: Request) {
   const presence = envPresence();
@@ -102,7 +102,9 @@ export async function GET(request: Request) {
     );
   }
 
-  const anon = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  const url = supabaseUrl();
+  const anonKey = supabaseAnonKey();
+  const anon = createClient(url, anonKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
@@ -127,8 +129,8 @@ export async function GET(request: Request) {
 
   // 2. Auth service settings (public endpoint, key sent as a header only).
   try {
-    const response = await fetch(`${SUPABASE_URL}/auth/v1/settings`, {
-      headers: { apikey: SUPABASE_ANON_KEY, authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+    const response = await fetch(`${url}/auth/v1/settings`, {
+      headers: { apikey: anonKey, authorization: `Bearer ${anonKey}` },
       cache: "no-store",
     });
     if (!response.ok) {
@@ -153,7 +155,7 @@ export async function GET(request: Request) {
   // 3. Service-role key validity (server-only client; RLS is bypassed by design here).
   if (hasServiceRole()) {
     try {
-      const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+      const admin = createClient(url, supabaseServiceRoleKey(), {
         auth: { persistSession: false, autoRefreshToken: false },
       });
       const { error } = await admin.from("profiles").select("id", { count: "exact", head: true });

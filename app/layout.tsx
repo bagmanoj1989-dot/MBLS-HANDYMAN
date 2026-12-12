@@ -8,7 +8,7 @@ import { PwaRegister } from "@/components/pwa-register";
 import { getCurrentUser } from "@/lib/auth";
 import { getLocale } from "@/lib/i18n/server";
 import { translate } from "@/lib/i18n/dictionary";
-import { hasSupabaseEnv } from "@/lib/supabase/config";
+import { hasSupabaseEnv, publicSupabaseConfig } from "@/lib/supabase/config";
 import { resolveAppUrl } from "@/lib/config/app-url";
 
 const baseMetadata: Metadata = {
@@ -52,9 +52,23 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const t = (key: string) => translate(locale, key);
   const configured = hasSupabaseEnv();
 
+  // Browser-safe Supabase config for the runtime. Values are read from the
+  // server's environment at request time, so the image never bakes them in.
+  const publicConfig = publicSupabaseConfig();
+  const configScript = publicConfig
+    ? `window.__MBLS_PUBLIC_CONFIG__=${JSON.stringify(publicConfig).replace(/</g, "\\u003c")};`
+    : "";
+
   return (
     <html lang={locale === "bn" ? "bn" : "en"}>
       <body className="min-h-dvh bg-ink-50 text-ink-900 antialiased">
+        {configScript ? (
+          <script
+            id="mbls-public-config"
+            // JSON.stringify of two string values, with `<` escaped above.
+            dangerouslySetInnerHTML={{ __html: configScript }}
+          />
+        ) : null}
         <a
           href="#main"
           className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:shadow"
