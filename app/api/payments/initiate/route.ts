@@ -4,11 +4,11 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getCurrentUser } from "@/lib/auth";
 import { canPay, type BookingStatus, type PaymentStatus } from "@/lib/booking";
 import { getPaymentGateway, paymentGatewayConfigured } from "@/lib/payments/gateway";
-import { APP_URL } from "@/lib/supabase/config";
+import { appUrlFromRequest } from "@/lib/config/app-url";
 import { writeAudit } from "@/lib/audit";
 
 function backToBooking(request: Request, bookingId: string, flag: string) {
-  const origin = APP_URL || new URL(request.url).origin;
+  const origin = appUrlFromRequest(request);
   return NextResponse.redirect(`${origin}/dashboard/customer/bookings/${bookingId}?payment=${flag}`, 303);
 }
 
@@ -20,7 +20,7 @@ function backToBooking(request: Request, bookingId: string, flag: string) {
 export async function POST(request: Request) {
   const user = await getCurrentUser();
   if (!user) {
-    const origin = APP_URL || new URL(request.url).origin;
+    const origin = appUrlFromRequest(request);
     return NextResponse.redirect(`${origin}/login?next=/dashboard/customer`, 303);
   }
 
@@ -59,7 +59,6 @@ export async function POST(request: Request) {
   }
 
   const gateway = getPaymentGateway();
-  const origin = APP_URL || new URL(request.url).origin;
 
   try {
     const init = await gateway.initiate({

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getPaymentGateway, paymentGatewayConfigured } from "@/lib/payments/gateway";
 import { recordVerifiedPayment } from "@/app/actions/payment";
-import { APP_URL } from "@/lib/supabase/config";
+import { appUrlFromRequest } from "@/lib/config/app-url";
 import { roundMoney } from "@/lib/money";
 
 /**
@@ -22,7 +22,7 @@ async function handle(request: Request) {
     tranId = tranId ?? params.get("tran_id");
   }
 
-  const origin = APP_URL || url.origin;
+  const origin = appUrlFromRequest(request);
 
   if (!tranId) {
     return NextResponse.redirect(`${origin}/dashboard/customer?payment=unknown`, 303);

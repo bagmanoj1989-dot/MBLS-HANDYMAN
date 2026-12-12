@@ -4,6 +4,7 @@ import { recordVerifiedPayment } from "@/app/actions/payment";
 import { verifyWebhookSignature } from "@/lib/payments/verify";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { roundMoney } from "@/lib/money";
+import { readEnv } from "@/lib/config/env";
 
 /**
  * Provider webhook / IPN endpoint.
@@ -36,7 +37,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "gateway_not_configured" }, { status: 503 });
   }
 
-  const expectedStore = (process.env.SSLCOMMERZ_STORE_ID ?? "").trim();
+  const expectedStore = readEnv("SSLCOMMERZ_STORE_ID");
   if (storeId && expectedStore && storeId !== expectedStore) {
     return NextResponse.json({ ok: false, error: "store_mismatch" }, { status: 400 });
   }
@@ -91,7 +92,7 @@ export async function POST(request: Request) {
 }
 
 async function handleSignedJson(request: Request, rawBody: string) {
-  const secret = (process.env.PAYMENT_WEBHOOK_SECRET ?? "").trim();
+  const secret = readEnv("PAYMENT_WEBHOOK_SECRET");
   const header = request.headers.get("x-mbls-signature");
   const signature = header?.replace(/^sha256=/, "") ?? null;
 

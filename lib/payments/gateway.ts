@@ -1,8 +1,15 @@
 import "server-only";
 
+import { resolveAppUrl } from "@/lib/config/app-url";
+import { readEnv } from "@/lib/config/env";
+
 /**
  * Payment gateway abstraction. Only a server-side implementation exists:
  * store credentials and verification calls never reach the browser.
+ *
+ * The gateway is OPTIONAL: without real store credentials every entry point
+ * reports "not configured" and the customer flows continue to work (pay on
+ * completion / offline settlement). No placeholder credential is ever assumed.
  */
 
 export type PaymentInitInput = {
@@ -44,22 +51,17 @@ export interface PaymentGateway {
 const SANDBOX_BASE = "https://sandbox.sslcommerz.com";
 const LIVE_BASE = "https://securepay.sslcommerz.com";
 
+/** Live endpoints are only used when an operator explicitly sets SSLCOMMERZ_SANDBOX=false. */
 function gatewayBase(): string {
-  return process.env.SSLCOMMERZ_SANDBOX === "false" ? LIVE_BASE : SANDBOX_BASE;
+  return readEnv("SSLCOMMERZ_SANDBOX") === "false" ? LIVE_BASE : SANDBOX_BASE;
 }
 
 function storeId(): string {
-  return (process.env.SSLCOMMERZ_STORE_ID ?? "").trim();
+  return readEnv("SSLCOMMERZ_STORE_ID");
 }
 
 function storePassword(): string {
-  return (process.env.SSLCOMMERZ_STORE_PASSWORD ?? "").trim();
-}
-
-function appUrl(): string {
-  const configured = (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/$/, "");
-  if (configured) return configured;
-  return "http://localhost:3000";
+  return readEnv("SSLCOMMERZ_STORE_PASSWORD");
 }
 
 export class SslcommerzGateway implements PaymentGateway {
@@ -73,8 +75,9 @@ export class SslcommerzGateway implements PaymentGateway {
   async initiate(input: PaymentInitInput): Promise<PaymentInitResult> {
     if (!this.isConfigured()) throw new Error("PAYMENT_NOT_CONFIGURED");
 
-    const base = appUrl();
-    const callbackToken = (process.env.PAYMENT_WEBHOOK_SECRET ?? "").trim();
+    // Canonical URL: explicit setting, otherwise the public URL of this request.
+    const base = await resolveAppUrl();
+    const callbackToken = readEnv("PAYMENT_WEBHOOK_SECRET");
     const tokenQuery = callbackToken ? `?token=${encodeURIComponent(callbackToken)}` : "";
 
     const body = new URLSearchParams({
